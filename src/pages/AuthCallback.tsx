@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
-import { useTranslation } from "react-i18next";
 import { useLanguage } from "@/components/LanguageProvider";
 
 export const AuthCallback = () => {
@@ -12,9 +12,7 @@ export const AuthCallback = () => {
   const { authenticate, token } = useAuth();
   const { showToast } = useToast();
   const called = useRef(false);
-  const { currentLanguage } = useLanguage
-    ? useLanguage()
-    : { currentLanguage: "sv" };
+  const { currentLanguage } = useLanguage();
 
   useEffect(() => {
     if (called.current) return; // prevent rerender caused by StrictMode
@@ -24,14 +22,23 @@ export const AuthCallback = () => {
     const code = params.get("code");
     const error = params.get("error");
 
-    if (!code) return;
-    authenticate(code);
-
     if (error) {
       console.error("Authentication error:", error);
       navigate("/", { state: { error: t("authCallbackPage.failed") } });
+      return;
     }
-  }, [location, navigate]);
+
+    if (code) {
+      authenticate(code).catch((error) => {
+        console.error("Authentication error:", error);
+        navigate("/", { state: { error: t("authCallbackPage.failed") } });
+      });
+      return;
+    }
+
+    console.error("No code found in callback URL");
+    navigate("/", { state: { error: t("authCallbackPage.failed") } });
+  }, [location, navigate, authenticate, t]);
 
   useEffect(() => {
     if (token) {
@@ -53,7 +60,7 @@ export const AuthCallback = () => {
         navigate(currentLanguage === "en" ? "/en" : "/sv", { replace: true });
       }
     }
-  }, [token]);
+  }, [token, navigate, currentLanguage, showToast, t]);
 
   return <div>{t("blogDetailPage.loading")}</div>;
 };

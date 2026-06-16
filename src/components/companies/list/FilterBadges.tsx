@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
 import { X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
 interface FilterBadge {
   type: "filter" | "sort";
@@ -29,14 +29,14 @@ export function FilterBadges({ filters, view }: FilterBadgesProps) {
           >
             <span className="text-grey text-xs mr-1">
               {filter.type === "sort"
-                ? t("companiesPage.sorting")
-                : t("companiesPage.filtering")}
+                ? t("explorePage.sorting")
+                : t("explorePage.filter")}
             </span>
             {filter.label}
             {filter.type === "filter" && filter.onRemove && (
               <button
                 type="button"
-                title={t("companiesPage.removeFilter")}
+                title={t("explorePage.companies.removeFilter")}
                 onClick={(e) => {
                   e.preventDefault();
                   filter.onRemove?.();

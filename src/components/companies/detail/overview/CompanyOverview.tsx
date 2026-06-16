@@ -1,4 +1,7 @@
-import { Building2 } from "lucide-react";
+import { Pen } from "lucide-react";
+import { type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import {
   Select,
   SelectContent,
@@ -8,27 +11,29 @@ import {
 } from "@/components/ui/select";
 import { Text } from "@/components/ui/text";
 import type { CompanyDetails, ReportingPeriod } from "@/types/company";
-import { useTranslation } from "react-i18next";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
-import { useNavigate } from "react-router-dom";
-import { Pen } from "lucide-react";
-import {
-  useSectorNames,
-  SectorCode,
-} from "@/hooks/companies/useCompanyFilters";
+import { useSectorNames } from "@/hooks/companies/useCompanySectors";
+import { getCompanySectorName } from "@/utils/data/industryGrouping";
 import { useLanguage } from "@/components/LanguageProvider";
 import {
   formatEmissionsAbsolute,
   formatEmployeeCount,
   formatPercentChange,
-} from "@/utils/localizeUnit";
-import { cn } from "@/lib/utils";
+} from "@/utils/formatting/localization";
 import { useVerificationStatus } from "@/hooks/useVerificationStatus";
-import { AiIcon } from "@/components/ui/ai-icon";
-import { OverviewStatistics } from "./OverviewStatistics";
-import { CompanyOverviewTooltip } from "./CompanyOverviewTooltip";
+import { SectionWithHelp } from "@/data-guide/SectionWithHelp";
+import { getCompanyDescription } from "@/utils/business/company";
+import { calculateTrendline } from "@/lib/calculations/trends/analysis";
+import { calculateMeetsParis } from "@/lib/calculations/trends/meetsParis";
+import { EmissionsAssessmentButton } from "../emissions-assessment/EmissionsAssessmentButton";
+import { OverviewStat } from "./OverviewStat";
+import { FinancialsTooltip } from "./FinancialsTooltip";
 import { CompanyDescription } from "./CompanyDescription";
+import { CompanyOverviewTooltip } from "./CompanyOverviewTooltip";
+import { OverviewStatistics } from "./OverviewStatistics";
+import { yearFromIsoDate } from "@/utils/date";
+import { CompanyDetailHeader } from "../CompanyDetailHeader";
 
 interface CompanyOverviewProps {
   company: CompanyDetails;
@@ -36,6 +41,8 @@ interface CompanyOverviewProps {
   previousPeriod?: ReportingPeriod;
   onYearSelect: (year: string) => void;
   selectedYear: string;
+  yearOverYearChange: number | null;
+  headerChip?: ReactNode;
 }
 
 export function CompanyOverview({
@@ -44,6 +51,8 @@ export function CompanyOverview({
   previousPeriod,
   onYearSelect,
   selectedYear,
+  yearOverYearChange,
+  headerChip,
 }: CompanyOverviewProps) {
   const { t } = useTranslation();
   const { token } = useAuth();
@@ -52,7 +61,7 @@ export function CompanyOverview({
   const { currentLanguage } = useLanguage();
   const { isAIGenerated, isEmissionsAIGenerated } = useVerificationStatus();
 
-  const periodYear = new Date(selectedPeriod.endDate).getFullYear();
+  const periodYear = yearFromIsoDate(selectedPeriod.endDate);
 
   // Check if any data is AI-generated
   const totalEmissionsAIGenerated = isEmissionsAIGenerated(selectedPeriod);
@@ -63,22 +72,11 @@ export function CompanyOverview({
   const employeesAIGenerated = isAIGenerated(selectedPeriod.economy?.employees);
 
   // Get the translated sector name using the sector code
-  const sectorCode = company.industry?.industryGics?.sectorCode as
-    | SectorCode
-    | undefined;
-  const sectorName = sectorCode
-    ? sectorNames[sectorCode]
-    : company.industry?.industryGics?.sv?.sectorName ||
-      company.industry?.industryGics?.en?.sectorName ||
-      t("companies.overview.unknownSector");
+  const sectorCode = company.industry?.industryGics?.sectorCode;
+  const sectorName = getCompanySectorName(company, sectorNames);
 
-  const yearOverYearChange =
-    previousPeriod && selectedPeriod.emissions?.calculatedTotalEmissions
-      ? ((selectedPeriod.emissions.calculatedTotalEmissions -
-          (previousPeriod.emissions?.calculatedTotalEmissions || 0)) /
-          (previousPeriod.emissions?.calculatedTotalEmissions || 1)) *
-        100
-      : null;
+  // Get the translated company description
+  const description = getCompanyDescription(company, currentLanguage);
 
   const sortedPeriods = [...company.reportingPeriods].sort(
     (a, b) => new Date(b.endDate).getTime() - new Date(a.endDate).getTime(),
@@ -91,133 +89,166 @@ export function CompanyOverview({
       )
     : t("companies.overview.notReported");
 
+  const calculatedTotalEmissions =
+    selectedPeriod.emissions?.calculatedTotalEmissions || null;
+
+  // Calculate trend analysis and meets Paris status
+  const trendAnalysis = calculateTrendline(company);
+  const meetsParis = trendAnalysis
+    ? calculateMeetsParis(company, trendAnalysis)
+    : null; // null = unknown
+
   return (
-    <div className="bg-black-2 rounded-level-1 p-8 md:p-16">
-      <div className="flex items-start justify-between mb-4 md:mb-12">
-        <div className="space-y-4">
-          <div className="flex items-center gap-4">
-            <Text className="text-4xl lg:text-6xl">{company.name}</Text>
-            <div className="flex flex-col h-full justify-around">
-              {token && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-2 mt-2"
-                  onClick={() => navigate("edit")}
-                >
-                  Edit
-                  <div className="w-5 h-5 rounded-full bg-orange-5/30 text-orange-2 text-xs flex items-center justify-center">
-                    <Pen />
-                  </div>
-                </Button>
-              )}
-            </div>
-          </div>
-          <CompanyDescription description={company.description} />
-          <div className="flex flex-row items-center gap-2 my-4">
-            <Text
-              variant="body"
-              className="text-grey text-sm md:text-base lg:text-lg"
+    <SectionWithHelp
+      helpItems={[
+        "totalEmissions",
+        "co2units",
+        "companySectors",
+        "companyMissingData",
+        "yearOverYearChange",
+        // "onTrackForParis",
+        // "historicVsParis",
+      ]}
+    >
+      <div className="mb-4 space-y-4 md:mb-12">
+        <CompanyDetailHeader
+          name={company.name}
+          logoUrl={company.logoUrl}
+          headerChip={headerChip}
+        />
+        {token && (
+          <div className="flex flex-row gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              onClick={() => navigate("edit")}
             >
-              {t("companies.overview.sector")}:
-            </Text>
-            <Text variant="body" className="text-sm md:text-base lg:text-lg">
-              {sectorName}
-            </Text>
+              Edit
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-orange-5/30 text-xs text-orange-2">
+                <Pen />
+              </div>
+            </Button>
+            <EmissionsAssessmentButton
+              companyId={company.id}
+              sortedPeriods={sortedPeriods}
+            />
           </div>
-          <div className="my-4 w-full max-w-[180px]">
-            <Select value={selectedYear} onValueChange={onYearSelect}>
-              <SelectTrigger className="w-full bg-black-1 text-white px-3 py-2 rounded-md">
-                <SelectValue placeholder={t("companies.overview.selectYear")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="latest">
-                  {t("companies.overview.latestYear")}
-                </SelectItem>
-                {sortedPeriods.map((period) => {
-                  const year = new Date(period.endDate)
-                    .getFullYear()
-                    .toString();
-                  return (
-                    <SelectItem key={year} value={year}>
-                      {year}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          </div>
+        )}
+        <CompanyDescription description={description} />
+        <div className="flex flex-row items-center gap-2 my-4">
+          <Text
+            variant="body"
+            className="text-grey text-sm md:text-base lg:text-lg"
+          >
+            {t("companies.overview.sector")}:
+          </Text>
+          <Text variant="body" className="text-sm md:text-base lg:text-lg">
+            {sectorName}
+          </Text>
         </div>
-        <div className="hidden md:flex w-16 h-16 rounded-full bg-blue-5/30 items-center justify-center">
-          <Building2 className="w-8 h-8 text-blue-2" />
+        <div className="my-4 w-full max-w-[180px]">
+          <Select value={selectedYear} onValueChange={onYearSelect}>
+            <SelectTrigger className="w-full bg-black-1 text-white px-3 py-2 rounded-md">
+              <SelectValue placeholder={t("companies.overview.selectYear")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="latest">
+                {t("companies.overview.latestYear")}
+              </SelectItem>
+              {sortedPeriods.map((period) => {
+                const year = yearFromIsoDate(period.endDate);
+                return period.emissions?.calculatedTotalEmissions === null ||
+                  period.emissions?.calculatedTotalEmissions === 0 ? null : (
+                  <SelectItem key={year} value={year}>
+                    {year}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
-      <div className="flex flex-col mb-6 gap-4 md:flex-row md:gap-12 md:items-start md:mb-12">
-        <div className="flex-1">
-          <Text variant="body" className="mb-1 md:mb-2 lg:text-lg md:text-base text-sm">
-            {t("companies.overview.totalEmissions")} {periodYear}
-          </Text>
-          <div className="flex items-baseline gap-4">
-            <Text
-              className={cn(
-                "text-3xl md:text-4xl lg:text-6xl font-light tracking-tighter leading-none",
-                selectedPeriod.emissions?.calculatedTotalEmissions === 0
-                  ? "text-grey"
-                  : "text-orange-2",
-              )}
-            >
-              {!selectedPeriod.emissions ||
-              selectedPeriod.emissions?.calculatedTotalEmissions === 0
+      <div className="mb-2 md:mb-4 space-y-4 md:space-y-6">
+        <div className="flex flex-col gap-4 md:flex-row md:gap-16 md:items-center">
+          <OverviewStat
+            label={
+              <div className="flex items-center gap-2">
+                <Text
+                  variant="body"
+                  className="lg:text-lg md:text-base text-sm"
+                >
+                  {t("companies.overview.totalEmissions")} {periodYear}
+                </Text>
+                {sectorCode === "40" && <FinancialsTooltip />}
+              </div>
+            }
+            value={
+              !calculatedTotalEmissions
                 ? t("companies.overview.noData")
                 : formatEmissionsAbsolute(
-                    selectedPeriod.emissions.calculatedTotalEmissions,
+                    calculatedTotalEmissions,
                     currentLanguage,
-                  )}
-              <span className="text-lg lg:text-2xl md:text-lg sm:text-sm ml-2 text-grey">
-                {t(
-                  selectedPeriod.emissions?.calculatedTotalEmissions === 0
-                    ? " "
-                    : "emissionsUnit",
-                )}
-              </span>
-            </Text>
-            {totalEmissionsAIGenerated && (
-              <span className="ml-2">
-                <AiIcon size="md" />
-              </span>
-            )}
-          </div>
-        </div>
+                  )
+            }
+            valueClassName={
+              !calculatedTotalEmissions ? "text-grey" : "text-orange-2"
+            }
+            unit={calculatedTotalEmissions ? t("emissionsUnit") : undefined}
+            showAiIcon={totalEmissionsAIGenerated}
+          />
 
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <Text className="mb-1 md:mb-2 lg:text-lg md:text-base sm:text-sm">
-              {t("companies.overview.changeSinceLastYear")}
-            </Text>
-            <CompanyOverviewTooltip yearOverYearChange={yearOverYearChange} />
-          </div>
-          <Text className="text-3xl md:text-4xl lg:text-6xl font-light tracking-tighter leading-none">
-            {yearOverYearChange !== null ? (
-              <span
-                className={
-                  yearOverYearChange < 0 ? "text-orange-2" : "text-pink-3"
-                }
-              >
-                {formatPercentChange(
-                  Math.ceil(yearOverYearChange) / 100,
-                  currentLanguage,
-                )}
-              </span>
-            ) : (
-              <span className="text-grey">{t("companies.overview.noData")}</span>
-            )}
-            {yearOverYearAIGenerated && (
-              <span className="ml-2">
-                <AiIcon size="md" />
-              </span>
-            )}
-          </Text>
+          <OverviewStat
+            label={
+              <div className="flex items-center gap-2">
+                <Text className="mb-1 md:mb-2 lg:text-lg md:text-base sm:text-sm">
+                  {t("companies.overview.changeSinceLastYear")}
+                </Text>
+                <CompanyOverviewTooltip
+                  yearOverYearChange={yearOverYearChange}
+                />
+              </div>
+            }
+            value={
+              yearOverYearChange !== null ? (
+                <span
+                  className={
+                    yearOverYearChange < 0 ? "text-orange-2" : "text-pink-3"
+                  }
+                >
+                  {formatPercentChange(
+                    yearOverYearChange,
+                    currentLanguage,
+                    false,
+                  )}
+                </span>
+              ) : (
+                <span className="text-grey">
+                  {t("companies.overview.noData")}
+                </span>
+              )
+            }
+            showAiIcon={yearOverYearAIGenerated}
+          />
+
+          <OverviewStat
+            label={t("companies.overview.onTrackToMeetParis")}
+            value={
+              meetsParis === true
+                ? t("yes")
+                : meetsParis === false
+                  ? t("no")
+                  : t("unknown")
+            }
+            valueClassName={
+              meetsParis === true
+                ? "text-green-3"
+                : meetsParis === false
+                  ? "text-pink-3"
+                  : "text-grey"
+            }
+          />
         </div>
       </div>
 
@@ -229,6 +260,6 @@ export function CompanyOverview({
         employeesAIGenerated={employeesAIGenerated}
         className="mt-3 md:mt-0"
       />
-    </div>
+    </SectionWithHelp>
   );
 }

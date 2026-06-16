@@ -1,34 +1,28 @@
-import { CompanyEditRow } from "./CompanyEditRow";
+import { getNumericValue } from "@/utils/ui/form";
+import { isVerified } from "@/utils/business/verification";
+import type {
+  CompanyEditComponentProps,
+  EditableReportingPeriod,
+} from "@/types/company";
 import { CompanyEditInputField } from "./CompanyEditField";
-import type { ReportingPeriod } from "@/types/company";
-
-interface CompanyEditScope1Props {
-  periods: ReportingPeriod[];
-  onInputChange: (name: string, value: string) => void;
-  formData: Map<string, string>;
-}
+import { CompanyEditRow } from "./CompanyEditRow";
 
 export function CompanyEditScope1({
   periods,
   onInputChange,
   formData,
-}: CompanyEditScope1Props) {
+}: CompanyEditComponentProps) {
   return (
-    <CompanyEditRow headerName name="Scope 1" key={"scope-1"}>
-      {periods.map((period: ReportingPeriod) => (
+    <CompanyEditRow headerName name="Scope 1" key="scope-1">
+      {periods.map((period: EditableReportingPeriod) => (
         <CompanyEditInputField
           name={`scope-1-${period.id}`}
           type="number"
           key={`scope-1-${period.id}`}
           displayAddition="verification"
-          value={
-            period.emissions?.scope1?.total === undefined ||
-            period.emissions?.scope1?.total === null
-              ? ""
-              : period.emissions?.scope1?.total
-          }
-          verified={!!period.emissions?.scope1?.metadata?.verifiedBy}
-          originalVerified={!!period.emissions?.scope1?.metadata?.verifiedBy}
+          value={getNumericValue(period.emissions?.scope1?.total)}
+          verified={isVerified(period.emissions?.scope1?.metadata)}
+          originalVerified={isVerified(period.emissions?.scope1?.metadata)}
           onInputChange={onInputChange}
           formData={formData}
         />

@@ -1,58 +1,54 @@
-import { useState, useMemo } from "react";
-import { Text } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
-import { interpolateScope3Categories } from "@/lib/calculations/emissions";
-import type { EmissionsHistoryProps, DataView } from "@/types/emissions";
-import { getChartData } from "../../../../utils/getChartData";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useCategoryMetadata } from "@/hooks/companies/useCategories";
-import { useLanguage } from "@/components/LanguageProvider";
-import { HiddenItemsBadges } from "../HiddenItemsBadges";
-import ChartHeader from "./ChartHeader";
-import EmissionsLineChart from "./EmissionsLineChart";
+import { isMobile } from "react-device-detect";
+import { Text } from "@/components/ui/text";
+import type { EmissionsHistoryProps, DataView } from "@/types/emissions";
+import {
+  getDynamicChartHeight,
+  useDataView,
+  useTimeSeriesChartState,
+  useHiddenItems,
+  useCompanyViewOptions,
+} from "@/components/charts";
+import { CardHeader } from "@/components/layout/CardHeader";
 import { useVerificationStatus } from "@/hooks/useVerificationStatus";
+import { SectionWithHelp } from "@/data-guide/SectionWithHelp";
+import { calculateTrendline } from "@/lib/calculations/trends/analysis";
+import { generateApproximatedData } from "@/lib/calculations/trends/approximatedData";
+import { getChartData } from "../../../../utils/data/chartData";
+import { ScopesChart } from "./ScopesChart";
+import { OverviewChart } from "./OverviewChart";
 
 export function EmissionsHistory({
-  reportingPeriods,
+  company,
   onYearSelect,
-  className,
-  baseYear,
-  features = {
-    interpolateScope3: true,
-    guessBaseYear: true,
-    compositeTrend: true,
-    outlierDetection: true,
-  },
 }: EmissionsHistoryProps) {
   const { t } = useTranslation();
-  const { getCategoryName, getCategoryColor } = useCategoryMetadata();
-  const { currentLanguage } = useLanguage();
   const { isAIGenerated, isEmissionsAIGenerated } = useVerificationStatus();
 
-  const hasScope3Categories = useMemo(
-    () =>
-      reportingPeriods.some(
-        (period) => period.emissions?.scope3?.categories?.length ?? false,
-      ),
-    [reportingPeriods],
-  );
+  // Check if company is in Financials sector
+  const isFinancialsSector =
+    company.industry?.industryGics?.sectorCode === "40";
 
-  const [dataView, setDataView] = useState<DataView>(() => {
-    if (!hasScope3Categories && "categories" === "categories") {
-      return "overview";
-    }
-    return "overview";
-  });
+  const { dataView, setDataView } = useDataView<DataView>("overview", [
+    "overview",
+    "scopes",
+  ]);
 
-  const companyBaseYear = baseYear?.year;
+  const dataViewOptions = useCompanyViewOptions();
 
-  // Only interpolate if the feature is enabled
+  const { chartEndYear, setChartEndYear, shortEndYear, longEndYear } =
+    useTimeSeriesChartState();
+
+  const { hiddenItems: hiddenScopes, toggleItem: toggleScope } = useHiddenItems<
+    "scope1" | "scope2" | "scope3"
+  >([]);
+
+  const companyBaseYear = company.baseYear?.year;
+
   const processedPeriods = useMemo(
-    () =>
-      features.interpolateScope3
-        ? interpolateScope3Categories(reportingPeriods)
-        : reportingPeriods,
-    [reportingPeriods, features.interpolateScope3],
+    () => company.reportingPeriods,
+    [company.reportingPeriods],
   );
 
   // Process data based on view
@@ -61,31 +57,48 @@ export function EmissionsHistory({
     [processedPeriods, isAIGenerated, isEmissionsAIGenerated],
   );
 
-  const handleClick = (data: {
-    activePayload?: Array<{ payload: { year: number; total: number } }>;
-  }) => {
-    if (data?.activePayload?.[0]?.payload?.total) {
-      onYearSelect?.(data.activePayload[0].payload.year.toString());
+  // Calculate trend analysis for unified coefficients
+  const trendAnalysis = useMemo(() => {
+    if (dataView !== "overview") return null;
+
+    // Use API slope if company data is available and has trendline slope
+    if (company) {
+      return calculateTrendline(company);
     }
+
+    // No company data available, no trendline
+    return null;
+  }, [dataView, company]);
+
+  const handleYearSelect = (year: number) => {
+    onYearSelect?.(year.toString());
   };
 
-  // Add state for hidden scopes
-  const [hiddenScopes, setHiddenScopes] = useState<
-    Array<"scope1" | "scope2" | "scope3">
-  >([]);
-
-  // Add toggle handler
+  // Toggle handlers using the new hooks
   const handleScopeToggle = (scope: "scope1" | "scope2" | "scope3") => {
-    setHiddenScopes((prev) =>
-      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
-    );
+    toggleScope(scope);
   };
 
-  // Add state for hidden categories
-  const [hiddenCategories, setHiddenCategories] = useState<number[]>([]);
+  // Generate approximated data for overview
+  const approximatedData = useMemo(() => {
+    if (dataView !== "overview") {
+      return null;
+    }
 
-  // Validate input data
-  if (!reportingPeriods?.length) {
+    // Only show future projections if we have a valid trend analysis with coefficients
+    if (trendAnalysis?.coefficients) {
+      return generateApproximatedData(
+        chartData,
+        chartEndYear,
+        trendAnalysis.coefficients,
+      );
+    }
+
+    // No trend analysis = no future projections
+    return null;
+  }, [chartData, dataView, chartEndYear, companyBaseYear, trendAnalysis]);
+
+  if (!company.reportingPeriods?.length) {
     return (
       <div className="text-center py-12">
         <Text variant="body">
@@ -95,51 +108,61 @@ export function EmissionsHistory({
     );
   }
 
-  const handleCategoryToggle = (categoryId: number) => {
-    setHiddenCategories((prev) => {
-      if (prev.includes(categoryId)) {
-        return prev.filter((id) => id !== categoryId);
-      } else {
-        return [...prev, categoryId];
-      }
-    });
-  };
-
   return (
-    <div
-      className={cn("bg-black-2 rounded-level-1 px-4 md:px-16 py-8", className)}
-    >
-      <ChartHeader
-        title={t("companies.emissionsHistory.title")}
-        tooltipContent={t("companies.emissionsHistory.tooltip")}
-        unit={t("companies.emissionsHistory.unit")}
-        dataView={dataView}
-        setDataView={setDataView}
-        hasScope3Categories={hasScope3Categories}
-      />
-      <div className="h-[300px] md:h-[400px]">
-        <EmissionsLineChart
-          data={chartData}
-          companyBaseYear={companyBaseYear}
+    <div>
+      <SectionWithHelp
+        helpItems={[
+          "scope1",
+          "scope2",
+          "scope3",
+          "parisAgreementLine",
+          // "howTrendLinesCalculated",
+          // "whatTrendLineRepresents",
+          "scope3EmissionLevels",
+          "companyMissingData",
+          "historicalEmissions",
+          ...(isFinancialsSector
+            ? (["financialsScope3Category15"] as const)
+            : []),
+        ]}
+      >
+        <CardHeader
+          title={t("companies.emissionsHistory.title")}
+          tooltipContent={t("companies.emissionsHistory.tooltip")}
+          unit={t("companies.emissionsHistory.unit")}
           dataView={dataView}
-          hiddenScopes={hiddenScopes}
-          hiddenCategories={hiddenCategories}
-          handleClick={handleClick}
-          handleScopeToggle={handleScopeToggle}
-          handleCategoryToggle={handleCategoryToggle}
-          getCategoryName={getCategoryName}
-          getCategoryColor={getCategoryColor}
-          currentLanguage={currentLanguage}
+          setDataView={(value) => setDataView(value as "overview" | "scopes")}
+          dataViewOptions={dataViewOptions}
+          dataViewPlaceholder={t("companies.dataView.selectView")}
         />
-      </div>
-      <HiddenItemsBadges
-        hiddenScopes={hiddenScopes}
-        hiddenCategories={hiddenCategories}
-        onScopeToggle={handleScopeToggle}
-        onCategoryToggle={handleCategoryToggle}
-        getCategoryName={getCategoryName}
-        getCategoryColor={getCategoryColor}
-      />
+        <div style={{ height: getDynamicChartHeight(dataView, isMobile) }}>
+          {dataView === "overview" && (
+            <OverviewChart
+              data={chartData}
+              companyBaseYear={companyBaseYear}
+              chartEndYear={chartEndYear}
+              setChartEndYear={setChartEndYear}
+              shortEndYear={shortEndYear}
+              longEndYear={longEndYear}
+              approximatedData={approximatedData}
+              onYearSelect={handleYearSelect}
+            />
+          )}
+          {dataView === "scopes" && (
+            <ScopesChart
+              data={chartData}
+              companyBaseYear={companyBaseYear}
+              chartEndYear={chartEndYear}
+              setChartEndYear={setChartEndYear}
+              shortEndYear={shortEndYear}
+              longEndYear={longEndYear}
+              hiddenScopes={Array.from(hiddenScopes)}
+              handleScopeToggle={handleScopeToggle}
+              onYearSelect={handleYearSelect}
+            />
+          )}
+        </div>
+      </SectionWithHelp>
     </div>
   );
 }

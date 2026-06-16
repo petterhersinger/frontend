@@ -1,45 +1,75 @@
 import { useMemo } from "react";
-import { useCompanies } from "./companies/useCompanies";
-import { useMunicipalities } from "./useMunicipalities";
+import { useLanguage } from "@/components/LanguageProvider";
+import { useBlogPosts } from "./useBlogPosts";
 
 export type CombinedData = {
   name: string;
   id: string;
-  category: "companies" | "municipalities";
+  category:
+    | "companies"
+    | "municipalities"
+    | "blogPosts"
+    | "regions"
+    | "nations";
+  blogExcerpt?: string;
 };
 
-const useCombinedData = (): CombinedData[] => {
-  const { municipalities, loading: isLoadingMunicipalities } =
-    useMunicipalities();
-  const { companies, loading: isLoadingCompanies } = useCompanies();
+export const useCombinedData = (
+  searchResults: any[] = [],
+  searchQuery: string = "",
+) => {
+  const { currentLanguage } = useLanguage();
+  const { blogPosts } = useBlogPosts();
 
-  const combinedData: CombinedData[] = useMemo(() => {
-    if (!isLoadingMunicipalities && !isLoadingCompanies) {
-      const mappedMunicipalities: CombinedData[] = municipalities?.map(
-        (municipality): CombinedData => ({
-          name: municipality.name,
-          id: municipality.name,
-          category: "municipalities",
-        }),
-      );
+  const combinedData = useMemo(() => {
+    const lcQuery = searchQuery.trim().toLowerCase();
+    const filteredBlogPosts =
+      lcQuery.length > 1
+        ? (blogPosts ?? []).filter(
+            (post) =>
+              post.title.toLowerCase().includes(lcQuery) ||
+              (post.excerpt && post.excerpt.toLowerCase().includes(lcQuery)),
+          )
+        : [];
 
-      const mappedCompanies: CombinedData[] = companies?.map(
-        (company): CombinedData => {
+    const mappedData: CombinedData[] = [
+      ...searchResults.map((item) => {
+        if (item.type === "nation" && item.country) {
           return {
-            name: company.name,
-            id: company.wikidataId,
-            category: "companies",
+            name:
+              item.country[currentLanguage] ||
+              item.country.sv ||
+              item.country.en,
+            id: "nation",
+            category: "nations" as CombinedData["category"],
           };
-        },
-      );
-
-      return [...mappedMunicipalities, ...mappedCompanies];
-    } else {
-      return [];
-    }
-  }, [municipalities, companies, isLoadingMunicipalities, isLoadingCompanies]);
+        }
+        // Map other types as needed
+        let category: CombinedData["category"];
+        if (item.type === "company") category = "companies";
+        else if (item.type === "municipality") category = "municipalities";
+        else if (item.type === "region") category = "regions";
+        else category = "nations";
+        return {
+          name: item.name,
+          id: item.id || item.name,
+          category,
+        };
+      }),
+      ...filteredBlogPosts.map((blogPost) => ({
+        name: blogPost.title,
+        id: blogPost.id,
+        category: "blogPosts" as CombinedData["category"],
+        blogExcerpt: blogPost.excerpt,
+      })),
+    ];
+    return {
+      loading: false,
+      data: mappedData,
+    };
+  }, [searchResults, currentLanguage, blogPosts, searchQuery]);
 
   return combinedData;
 };
 
-export default useCombinedData;
+export type CombinedDataResult = ReturnType<typeof useCombinedData>;

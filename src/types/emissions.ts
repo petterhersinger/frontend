@@ -1,5 +1,3 @@
-import type { ReportingPeriod } from "@/types/company";
-
 export interface ChartData {
   year: number;
   total?: number;
@@ -13,33 +11,44 @@ export interface ChartData {
     isAIGenerated?: boolean;
   }>;
   originalValues?: Record<string, number | null>; // Keeps track of original null values
-  [key: string]: any; // Allow any type for additional keys
+  // Index signature for dynamically added category keys (cat1, cat2, etc.)
+  // Category keys are added at runtime based on available scope3 categories
+  // Values are typically: number (category emissions) or undefined (future years)
+  // Using `any` here is pragmatic since properties are accessed dynamically (d[key])
+  // and TypeScript cannot provide meaningful type safety for dynamic property access
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any;
 }
 
-export interface EmissionsFeatures {
-  interpolateScope3: boolean;
-  guessBaseYear: boolean;
-  compositeTrend: boolean;
-  outlierDetection: boolean;
-}
+import type { CompanyDetails } from "@/types/company";
 
 export interface EmissionsHistoryProps {
-  reportingPeriods: ReportingPeriod[];
+  company: CompanyDetails;
   onYearSelect?: (year: string) => void;
   className?: string;
-  features?: EmissionsFeatures;
-  baseYear?: {
-    id: string;
-    year: number;
-    metadata: {
-      id: string;
-      comment: string | null;
-      source: string | null;
-      updatedAt: string;
-      user: { name: string };
-      verifiedBy: { name: string } | null;
-    };
-  } | null;
 }
 
-export type DataView = "overview" | "scopes" | "categories";
+export type DataView = "overview" | "scopes";
+
+export type SectorEmissionsByYear = {
+  [year: string]: {
+    [sector: string]: number;
+  };
+};
+
+// The API returns { sectors: { [year]: { [sector]: number } } }
+export type SectorEmissionsResponse = {
+  sectors: SectorEmissionsByYear;
+};
+
+// Type alias for components that expect { sectors: SectorEmissionsByYear }
+export type SectorEmissions = SectorEmissionsResponse;
+
+// Territory emissions data point (used for municipalities and regions)
+export type DataPoint = {
+  year: number;
+  total: number | undefined;
+  trend: number | undefined;
+  approximated: number | undefined;
+  carbonLaw: number | undefined;
+};

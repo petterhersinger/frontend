@@ -1,109 +1,89 @@
-import type { paths } from "@/lib/api-types";
 import { DivideIcon as LucideIcon } from "lucide-react";
-
-// Base company type from API with simplified industry structure
-export interface BaseCompany {
-  wikidataId: string;
-  name: string;
-  description: string | null;
-  industry: {
-    industryGics: {
-      sectorCode: string;
-      groupCode: string;
-      industryCode: string;
-      subIndustryCode: string;
-    };
-    metadata: {
-      verifiedBy: { name: string } | null;
-    };
-  } | null;
-  reportingPeriods: ReportingPeriod[];
-}
+import type { paths } from "@/lib/api-types";
+import type { KPIValue } from "./rankings";
 
 // Base company type from API
 export type CompanyDetails = NonNullable<
   paths["/companies/{wikidataId}"]["get"]["responses"][200]["content"]["application/json"]
 >;
 
-// Common emissions type used across components
-export interface Emissions {
-  calculatedTotalEmissions: number;
-  biogenicEmissions?: { total: number; unit: string } | null;
-  scope1?: {
-    total: number;
-    unit: string;
-    metadata: {
-      verifiedBy: { name: string } | null;
-    };
-  } | null;
-  scope2?: {
-    mb?: number | null;
-    lb?: number | null;
-    unknown?: number | null;
-    unit: string;
-    calculatedTotalEmissions: number;
-    metadata: {
-      verifiedBy: { name: string } | null;
-    };
-  } | null;
-  scope3?: {
-    calculatedTotalEmissions: number;
-    metadata: {
-      verifiedBy: { name: string } | null;
-    };
-    statedTotalEmissions: {
-      total: number;
-      unit: string;
-      metadata: {
-        verifiedBy: { name: string } | null;
-      };
-    } | null;
-    categories?: Array<{
-      category: number;
-      total: number;
-      unit: string;
-    }>;
-  } | null;
-  scope1And2?: {
-    total: number;
-    unit: string;
-  } | null;
-  statedTotalEmissions?: {
-    total: number;
-    unit: string;
-    metadata: {
-      verifiedBy: { name: string } | null;
-    };
-  } | null;
-}
+// Type for reporting periods from the list endpoint (/companies/)
+export type ReportingPeriodFromList = NonNullable<
+  paths["/companies/"]["get"]["responses"][200]["content"]["application/json"][number]
+>["reportingPeriods"][number];
 
-// Common reporting period type
-export interface ReportingPeriod {
+// Type for reporting periods from the detail endpoint (/companies/{wikidataId})
+export type ReportingPeriodFromDetail = NonNullable<
+  paths["/companies/{wikidataId}"]["get"]["responses"][200]["content"]["application/json"]
+>["reportingPeriods"][number];
+
+// Simplified aliases for common usage
+export type ReportingPeriod = ReportingPeriodFromDetail; // For detail pages
+
+/** Draft reporting period (string id) created in the editor before save. */
+export type DraftReportingPeriod = {
   id: string;
   startDate: string;
   endDate: string;
-  reportURL: string | null;
-  emissions: Emissions | null;
-  economy: {
-    turnover: {
-      value: number | null;
-      currency: string | null;
-      metadata: {
-        verifiedBy: { name: string } | null;
-      };
-    } | null;
-    employees: {
-      value: number | null;
-      unit: string | null;
-      metadata: {
-        verifiedBy: { name: string } | null;
-      };
-    } | null;
+  reportURL?: string | null;
+  emissions?: ReportingPeriod["emissions"];
+  economy?: ReportingPeriod["economy"];
+};
+
+/** Saved period or draft; used in company editor. */
+export type EditableReportingPeriod = ReportingPeriod | DraftReportingPeriod;
+
+/** One reporting period in the create/update request body (POST reporting-periods). */
+export type ReportingPeriodPayloadItem = NonNullable<
+  paths["/companies/{id}/reporting-periods"]["post"]["requestBody"]
+>["content"]["application/json"]["reportingPeriods"][number] & {
+  id?: string | number;
+};
+
+export type Emissions = NonNullable<ReportingPeriod["emissions"]>;
+
+/**
+ * Type constraint for objects that can be checked for AI generation.
+ * Objects must have optional metadata with verifiedBy and user properties.
+ * Used for verification of emissions data (scope1, scope2, scope3 categories, etc.)
+ */
+export type AIGeneratable = {
+  metadata?: {
+    verifiedBy?: { name: string } | null;
+    user?: { name?: string } | null;
+  };
+};
+
+// Scope 3 category type extracted from API
+export type Scope3Category = NonNullable<
+  NonNullable<CompanyDetails["reportingPeriods"][0]["emissions"]>["scope3"]
+>["categories"][0];
+
+// Industry GICS shape from company detail API (list endpoint has sectorCode only; detail has en/sv names)
+export type CompanyIndustryGics = NonNullable<
+  NonNullable<CompanyDetails["industry"]>["industryGics"]
+>;
+
+// Localized GICS name fields (same shape as company.industry.industryGics.en / .sv). Use for
+// /industry-gics/ response values and anywhere we only need the name fields.
+export type GicsNameFields = NonNullable<CompanyIndustryGics["en"]>;
+
+// Company-like object with optional industry GICS (accepts list or detail response)
+export interface CompanyWithIndustryGics {
+  industry?: {
+    industryGics?: Partial<CompanyIndustryGics>;
   } | null;
 }
 
+// Company type from the list endpoint (/companies/)
+export type CompanyListItem = NonNullable<
+  paths["/companies/"]["get"]["responses"][200]["content"]["application/json"][number]
+>;
+
 // Extended company type with metrics and optional rankings
-export interface RankedCompany extends BaseCompany {
+export interface RankedCompany
+  extends Omit<CompanyListItem, "reportingPeriods"> {
+  reportingPeriods: ReportingPeriodFromList[];
   metrics: {
     emissionsReduction: number;
     displayReduction: string;
@@ -149,3 +129,33 @@ export interface TrendCardInfo {
   color: string;
   textColor: string;
 }
+
+// GICS option type for the /industry-gics/ dropdown (one option per code). For the
+// industry classification on a company use CompanyIndustryGics / CompanyWithIndustryGics.
+export type GicsOption = {
+  code: string;
+  label?: string;
+  en?: { subIndustryName?: string };
+  subIndustryName?: string;
+  sector?: string;
+  group?: string;
+  industry?: string;
+  description?: string;
+};
+
+// Props interface for company edit components
+export interface CompanyEditComponentProps {
+  periods: EditableReportingPeriod[];
+  onInputChange: (name: string, value: string) => void;
+  formData: Map<string, string>;
+}
+
+// Extended Company type with KPI values
+export interface CompanyWithKPIs extends RankedCompany {
+  meetsParis?: boolean | null;
+  emissionsChangeFromBaseYear?: number | null;
+  [key: string]: unknown;
+}
+
+// KPI value type for companies (aliased to generic KPIValue for type safety)
+export type CompanyKPIValue = KPIValue<CompanyWithKPIs>;

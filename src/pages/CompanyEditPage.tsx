@@ -1,19 +1,25 @@
 import { useParams } from "react-router-dom";
-import React, { useRef, useState } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useCompanyDetails } from "@/hooks/companies/useCompanyDetails";
 import { Text } from "@/components/ui/text";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CompanyEditHeader } from "@/components/companies/edit/CompanyEditHeader";
-import { CompanyEditPeriod } from "@/components/companies/edit/CompanyEditPeriod";
-import { CompanyEditScope1 } from "@/components/companies/edit/CompanyEditScope1";
-import { CompanyEditScope2 } from "@/components/companies/edit/CompanyEditScope2";
-import { CompanyEditScope3 } from "@/components/companies/edit/CompanyEditScope3";
-import { CompanyDetails } from "@/types/company";
-import { mapCompanyEditFormToRequestBody } from "@/lib/company-edit";
-import { updateReportingPeriods } from "@/lib/api";
-import { useToast } from "@/contexts/ToastContext";
-import { useTranslation } from "react-i18next";
+import { CompanyEditDetails } from "@/components/companies/edit/CompanyEditDetails";
+import { CompanyEditEmissionsDataWithGuard } from "@/components/companies/edit/CompanyEditEmissionsData";
+import { DraftReportingPeriod, EditableReportingPeriod } from "@/types/company";
+import { yearFromIsoDate } from "@/utils/date";
 import { AuthExpiredModal } from "@/components/companies/edit/AuthExpiredModal";
+import { AddReportPeriodModal } from "@/components/companies/edit/AddReportPeriodModal";
 import { useAuth } from "@/contexts/AuthContext";
+
+const isAuthError = (error: Error) => {
+  if ("status" in error && typeof error.status === "number") {
+    return [401, 403].includes(error.status);
+  }
+
+  return false;
+};
 
 export function CompanyEditPage() {
   const { t } = useTranslation();
@@ -23,30 +29,60 @@ export function CompanyEditPage() {
   const [formData, setFormData] = useState<Map<string, string>>(
     new Map<string, string>(),
   );
-  const formRef = useRef<HTMLFormElement | null>(null);
+  const [draftPeriods, setDraftPeriods] = useState<DraftReportingPeriod[]>([]);
+  const [showAddPeriodModal, setShowAddPeriodModal] = useState(false);
+  const [newPeriodYear, setNewPeriodYear] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
-  const { showToast } = useToast();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [activeTab, setActiveTab] = useState("company-details");
   const { login } = useAuth();
 
-  const selectedPeriods =
-    company !== undefined
-      ? selectedYears.reduce(
-          (periods, year) => {
-            const period = [...company.reportingPeriods].find(
-              (reportingPeriod) =>
-                new Date(reportingPeriod.endDate).getFullYear().toString() ===
-                year,
-            );
-            if (period !== undefined) {
-              periods.push(period);
-            }
-            periods.sort((a, b) => (b.endDate > a.endDate ? -1 : 1));
-            return periods;
-          },
-          [] as CompanyDetails["reportingPeriods"],
-        )
-      : [];
+  const effectivePeriods = useMemo(() => {
+    if (!company) return [];
+    const existing = company.reportingPeriods ?? [];
+    return [...existing, ...draftPeriods] as EditableReportingPeriod[];
+  }, [company, draftPeriods]);
+
+  const selectedPeriods = useMemo(() => {
+    return selectedYears
+      .map((year) =>
+        effectivePeriods.find((p) => yearFromIsoDate(p.endDate) === year),
+      )
+      .filter(Boolean) as EditableReportingPeriod[];
+  }, [selectedYears, effectivePeriods]);
+
+  // Set default selected year on first load or when company changes
+  useEffect(() => {
+    if (company && effectivePeriods.length > 0 && selectedYears.length === 0) {
+      const latestYear = effectivePeriods
+        .map((p) => yearFromIsoDate(p.endDate))
+        .sort((a, b) => Number(b) - Number(a))[0];
+      setSelectedYears([latestYear]);
+    }
+  }, [company, effectivePeriods, selectedYears.length]);
+
+  const handleAddDraftPeriod = () => {
+    const year = newPeriodYear.trim();
+    if (!year || !/^\d{4}$/.test(year)) return;
+    const startDate = `${year}-01-01`;
+    const endDate = `${year}-12-31`;
+    const tempId = `new-${year}-${Date.now()}`;
+    setDraftPeriods((prev) => [
+      ...prev,
+      { id: tempId, startDate, endDate, reportURL: null },
+    ]);
+    setSelectedYears((prev) =>
+      [...prev, year]
+        .filter((v, i, a) => a.indexOf(v) === i)
+        .sort((a, b) => Number(b) - Number(a)),
+    );
+    setNewPeriodYear("");
+    setShowAddPeriodModal(false);
+  };
+
+  const clearDraftPeriodsAfterSave = () => {
+    setDraftPeriods([]);
+  };
 
   if (loading || isUpdating) {
     return (
@@ -57,13 +93,7 @@ export function CompanyEditPage() {
     );
   }
 
-  if (
-    error &&
-    !(
-      typeof (error as any).status === "number" &&
-      ((error as any).status === 401 || (error as any).status === 403)
-    )
-  ) {
+  if (error && !isAuthError(error)) {
     return (
       <div className="text-center py-24">
         <Text variant="h3" className="text-red-500 mb-4">
@@ -74,7 +104,7 @@ export function CompanyEditPage() {
     );
   }
 
-  if (!company || !company.reportingPeriods.length) {
+  if (!company) {
     return (
       <div className="text-center py-24">
         <Text variant="h3" className="text-red-500 mb-4">
@@ -85,149 +115,53 @@ export function CompanyEditPage() {
     );
   }
 
-  const handleInputChange = (
-    name: string,
-    value: string,
-    originalVerified?: boolean,
-  ) => {
-    const updateFormData = new Map(formData);
-    // Checkbox logic: only track if changed from false to true
-    if (name.endsWith("-checkbox") && originalVerified === false) {
-      if (value === "true") {
-        updateFormData.set(name, value);
-      } else {
-        updateFormData.delete(name);
-      }
-    } else {
-      updateFormData.set(name, value);
-    }
-    setFormData(updateFormData);
-  };
-
-  const onInputChange = handleInputChange;
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    setIsUpdating(true);
-    event.preventDefault();
-    if (formRef.current !== null) {
-      const inputs = formRef.current.querySelectorAll("input");
-      for (const input of inputs) {
-        if (input.type === "checkbox") {
-          if (input.checked === input.defaultChecked) continue;
-
-          setFormData(
-            formData.set(input.name, input.checked ? "true" : "false"),
-          );
-        } else {
-          if (input.value === input.defaultValue) continue;
-
-          setFormData(formData.set(input.name, input.value));
-        }
-      }
-      for (const textarea of formRef.current.querySelectorAll("textarea")) {
-        if (textarea.value === textarea.defaultValue) continue;
-
-        setFormData(formData.set(textarea.name, textarea.value));
-      }
-    }
-    if (id !== undefined) {
-      try {
-        await updateReportingPeriods(
-          id,
-          mapCompanyEditFormToRequestBody(selectedPeriods, formData),
-        );
-        await refetch();
-        setSelectedYears(selectedYears);
-        setFormData(new Map());
-        showToast(
-          t("companyEditPage.success.title"),
-          t("companyEditPage.success.description"),
-        );
-      } catch (error: any) {
-        if (error?.status === 401) {
-          setShowAuthModal(true);
-        } else {
-          showToast(
-            t("companyEditPage.error.couldNotSave"),
-            t("companyEditPage.error.tryAgainLater"),
-          );
-        }
-      } finally {
-        setIsUpdating(false);
-      }
-    } else {
-      setIsUpdating(false);
-    }
-  };
-
-  const resetPeriod = (year: number) => {
-    const updatedFormData = new Map(formData);
-    for (const key of formData.keys()) {
-      if (key.includes(year.toString())) {
-        updatedFormData.delete(key);
-      }
-    }
-    setFormData(updatedFormData);
-  };
-
   return (
     <div className="space-y-16 max-w-[1400px] mx-auto">
       <div className="bg-black-2 rounded-level-1 p-16">
         <CompanyEditHeader
           company={company}
+          periods={effectivePeriods}
+          selectedYears={selectedYears}
           onYearsSelect={setSelectedYears}
           hasUnsavedChanges={formData.size > 0}
+          onAddPeriod={() => setShowAddPeriodModal(true)}
+          showPeriodControls={activeTab === "emissions-data"}
         />
-        {selectedPeriods !== null && selectedPeriods.length > 0 && (
-          <form onSubmit={handleSubmit} ref={formRef}>
-            <div className="overflow-x-auto overflow-y-visible">
-              <div className="min-w-max">
-                <CompanyEditPeriod
-                  periods={selectedPeriods}
-                  onInputChange={onInputChange}
-                  formData={formData}
-                  resetPeriod={resetPeriod}
-                ></CompanyEditPeriod>
-                <CompanyEditScope1
-                  periods={selectedPeriods}
-                  onInputChange={onInputChange}
-                  formData={formData}
-                ></CompanyEditScope1>
-                <CompanyEditScope2
-                  periods={selectedPeriods}
-                  onInputChange={onInputChange}
-                  formData={formData}
-                ></CompanyEditScope2>
-                <CompanyEditScope3
-                  periods={selectedPeriods}
-                  onInputChange={onInputChange}
-                  formData={formData}
-                ></CompanyEditScope3>
-              </div>
-            </div>
-            <div className="w-full ps-4 pe-2 mt-6">
-              <textarea
-                className="ms-2 w-full p-2 border-gray-300 rounded text-white bg-black-1"
-                rows={4}
-                placeholder="Comment"
-                name="comment"
-              ></textarea>
-              <input
-                type="text"
-                className="ms-2 mt-2 w-full p-2 rounded text-white bg-black-1"
-                name="source"
-                placeholder="Source URL"
-              ></input>
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex float-right mt-3 items-center justify-center text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white disabled:pointer-events-none hover:opacity-80 active:ring-1 active:ring-white disabled:opacity-50 h-10 bg-blue-5 text-white rounded-lg hover:bg-blue-6 transition px-4 py-1 font-medium"
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v ?? "company-details")}
+          className="w-full"
+        >
+          <TabsList className="mb-6 bg-black-1">
+            <TabsTrigger
+              value="company-details"
+              className="data-[state=active]:bg-black-2"
             >
-              {t("companyEditPage.save")}
-            </button>
-          </form>
-        )}
+              {t("companyEditPage.tabs.companyDetails")}
+            </TabsTrigger>
+            <TabsTrigger
+              value="emissions-data"
+              className="data-[state=active]:bg-black-2"
+            >
+              {t("companyEditPage.tabs.emissionsData")}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="company-details">
+            <CompanyEditDetails company={company} onSave={refetch} />
+          </TabsContent>
+          <TabsContent value="emissions-data">
+            <CompanyEditEmissionsDataWithGuard
+              company={company}
+              selectedPeriods={selectedPeriods}
+              formData={formData}
+              setFormData={setFormData}
+              refetch={refetch}
+              onSaveSuccess={clearDraftPeriodsAfterSave}
+              onAuthRequired={() => setShowAuthModal(true)}
+              onSubmittingChange={setIsUpdating}
+            />
+          </TabsContent>
+        </Tabs>
       </div>
       {showAuthModal && (
         <AuthExpiredModal
@@ -236,6 +170,17 @@ export function CompanyEditPage() {
           onLogin={login}
         />
       )}
+
+      <AddReportPeriodModal
+        isOpen={showAddPeriodModal}
+        year={newPeriodYear}
+        onYearChange={setNewPeriodYear}
+        onAdd={handleAddDraftPeriod}
+        onCancel={() => {
+          setShowAddPeriodModal(false);
+          setNewPeriodYear("");
+        }}
+      />
     </div>
   );
 }

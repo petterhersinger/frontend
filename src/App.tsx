@@ -1,13 +1,14 @@
+import { Suspense } from "react";
+import { PageLoading } from "@/components/pageStates/Loading";
 import { ToastProvider } from "./contexts/ToastContext";
-import { DataGuideProvider } from "./data-guide/DataGuide";
 import { AppRoutes } from "./routes";
 
 function App() {
   return (
     <ToastProvider>
-      <DataGuideProvider>
+      <Suspense fallback={<PageLoading />}>
         <AppRoutes />
-      </DataGuideProvider>
+      </Suspense>
     </ToastProvider>
   );
 }

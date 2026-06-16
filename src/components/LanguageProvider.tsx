@@ -6,13 +6,12 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
+import { useTranslation, I18nextProvider } from "react-i18next";
 import {
   detectLanguageFromPath,
   getLanguageUrl,
   SupportedLanguage,
 } from "@/lib/languageDetection";
-import { I18nextProvider } from "react-i18next";
 
 // Create context for language
 interface LanguageContextType {
@@ -57,9 +56,9 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
     i18n.changeLanguage(lang);
     setCurrentLanguage(lang);
 
-    // Then handle URL navigation with window.location for a hard navigation
+    // Preserve search parameters when changing language
     const newPath = getLanguageUrl(location.pathname, lang);
-    navigate(newPath);
+    navigate({ pathname: newPath, search: location.search }, { replace: true });
   };
 
   // Get localized path for a given route

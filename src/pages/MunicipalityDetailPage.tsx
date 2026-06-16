@@ -1,365 +1,295 @@
-import { useParams } from "react-router-dom";
-import { Text } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
-import { useMunicipalityDetails } from "@/hooks/useMunicipalityDetails";
-import { transformEmissionsData } from "@/types/municipality";
-import { MunicipalitySection } from "@/components/municipalities/MunicipalitySection";
-import { MunicipalityStatCard } from "@/components/municipalities/MunicipalityStatCard";
-import { MunicipalityLinkCard } from "@/components/municipalities/MunicipalityLinkCard";
+import { useParams, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { PageSEO } from "@/components/SEO/PageSEO";
-import { useState } from "react";
+import { useMemo } from "react";
+import type { TFunction } from "i18next";
+import {
+  useMunicipalityDetails,
+  useMunicipalityDetailHeaderStats,
+} from "@/hooks/municipalities/useMunicipalityDetails";
+import { Municipality, transformEmissionsData } from "@/types/municipality";
 import {
   formatEmissionsAbsolute,
   formatPercent,
-  formatPercentChange,
   localizeUnit,
-} from "@/utils/localizeUnit";
+} from "@/utils/formatting/localization";
 import { useLanguage } from "@/components/LanguageProvider";
-import MunicipalitySectorPieChart from "@/components/municipalities/MunicipalitySectorPieChart";
-import MunicipalitySectorLegend from "@/components/municipalities/MunicipalitySectorLegend";
-import { useMunicipalitySectorEmissions } from "@/hooks/useMunicipalitySectorEmissions";
-import { MunicipalityEmissions } from "@/components/municipalities/MunicipalityEmissions";
-import { YearSelector } from "@/components/layout/YearSelector";
+import { useSectorEmissions } from "@/hooks/territories/useSectorEmissions";
+import { TerritoryEmissions } from "@/components/territories/TerritoryEmissions";
+import { useHiddenItems } from "@/components/charts";
+import { PageLoading } from "@/components/pageStates/Loading";
+import { PageError } from "@/components/pageStates/Error";
+import { PageNoData } from "@/components/pageStates/NoData";
+import { useSectorYearSelection } from "@/hooks/territories/useSectorYearSelection";
+import { getProcurementRequirementsText } from "@/utils/municipality/procurement";
+import { LinkCard } from "@/components/detail/DetailLinkCard";
+import { DetailHeader } from "@/components/detail/DetailHeader";
+import { ComparisonDetailChip } from "@/components/compare/ComparisonDetailChip";
+import { buildComparisonLinkTo } from "@/utils/compare/comparisonUtils";
+import { TerritorySupplementalData } from "@/components/detail/TerritorySupplementalData";
+import { DetailSection } from "@/components/detail/DetailSection";
+import { DetailWrapper } from "@/components/detail/DetailWrapper";
+import { useSectors } from "@/hooks/territories/useSectors";
+import { DetailLinkCardGrid } from "@/components/detail/DetailGrid";
+import { SectorEmissionsChart } from "@/components/charts/sectorChart/SectorEmissions";
+import type { SupportedLanguage } from "@/lib/languageDetection";
+import type { DataGuideItemId } from "@/data-guide/items";
+import { Seo } from "@/components/SEO/Seo";
+import { generateMunicipalitySeoMeta } from "@/utils/seo/entitySeo";
+import { getSeoForRoute } from "@/seo/routes";
+import { getEntityDetailPath } from "@/utils/routing";
 
-export function MunicipalityDetailPage() {
+function MunicipalityLinkCards({
+  municipality,
+  requirementsInProcurement,
+  t,
+}: {
+  municipality: Municipality;
+  requirementsInProcurement: string;
+  t: TFunction;
+}) {
+  return (
+    <DetailLinkCardGrid>
+      <LinkCard
+        title={t("municipalityDetailPage.climatePlan")}
+        description={
+          municipality.climatePlanYear
+            ? t("municipalityDetailPage.adopted", {
+                year: municipality.climatePlanYear,
+              })
+            : t("municipalityDetailPage.noClimatePlan")
+        }
+        link={
+          municipality.climatePlanLink
+            ? municipality.climatePlanLink
+            : undefined
+        }
+        descriptionClassName={
+          municipality.climatePlanYear ? "text-green-3" : "text-pink-3"
+        }
+      />
+      <LinkCard
+        title={t("municipalityDetailPage.procurementRequirements")}
+        description={requirementsInProcurement}
+        link={municipality.procurementLink || undefined}
+        descriptionClassName={
+          municipality.procurementScore === 2
+            ? "text-green-3"
+            : municipality.procurementScore === 1
+              ? "text-orange-2"
+              : "text-pink-3"
+        }
+      />
+    </DetailLinkCardGrid>
+  );
+}
+
+function getSustainableTransportItems(
+  municipality: Municipality,
+  currentLanguage: SupportedLanguage,
+  t: TFunction,
+) {
+  const evcp = municipality.electricVehiclePerChargePoints;
+  return [
+    {
+      title: t("municipalityDetailPage.electricCarChange"),
+      value: `${formatPercent(
+        municipality.electricCarChangePercent,
+        currentLanguage,
+        true,
+      )}`,
+      valueClassName: "text-orange-2",
+    },
+    {
+      title: t("municipalityDetailPage.electricCarsPerChargePoint"),
+      value: evcp
+        ? localizeUnit(evcp, currentLanguage)
+        : t("municipalityDetailPage.noChargePoints"),
+      valueClassName: evcp && evcp > 10 ? "text-pink-3" : "text-green-3",
+    },
+    {
+      title: t("municipalityDetailPage.bicycleMetrePerCapita"),
+      value: localizeUnit(municipality.bicycleMetrePerCapita, currentLanguage),
+      valueClassName: "text-orange-2",
+    },
+  ];
+}
+
+function useMunicipalityPageData(id: string | undefined) {
   const { t } = useTranslation();
-  const { id } = useParams<{ id: string }>();
   const { municipality, loading, error } = useMunicipalityDetails(id || "");
   const { currentLanguage } = useLanguage();
 
-  const { sectorEmissions, loading: _loadingSectors } =
-    useMunicipalitySectorEmissions(id);
-  const [filteredSectors, setFilteredSectors] = useState<Set<string>>(
-    new Set(),
+  const { sectorEmissions, loading: _loadingSectors } = useSectorEmissions(
+    "municipalities",
+    id,
   );
-  const [selectedYear, setSelectedYear] = useState<string>("2023");
 
-  if (loading) return <Text>{t("municipalityDetailPage.loading")}</Text>;
-  if (error) return <Text>{t("municipalityDetailPage.error")}</Text>;
-  if (!municipality) return <Text>{t("municipalityDetailPage.noData")}</Text>;
-
-  const meetsParis = !municipality.budgetRunsOut && municipality.budget;
-
-  const requirementsInProcurement =
-    municipality.procurementScore === "2"
-      ? t("municipalityDetailPage.procurementScore.high")
-      : municipality.procurementScore === "1"
-        ? t("municipalityDetailPage.procurementScore.medium")
-        : t("municipalityDetailPage.procurementScore.low");
-
-  const emissionsData = transformEmissionsData(municipality);
-
-  const lastYearEmissions = municipality.emissions.at(-1);
+  const { getSectorInfo } = useSectors();
+  const { hiddenItems: filteredSectors, setHiddenItems: setFilteredSectors } =
+    useHiddenItems<string>([]);
+  const lastYearEmissions = municipality?.emissions.at(-1);
   const lastYear = lastYearEmissions?.year;
   const lastYearEmissionsTon = lastYearEmissions
     ? formatEmissionsAbsolute(lastYearEmissions.value, currentLanguage)
-    : "N/A";
+    : t("noData");
 
-  // Get available years for the sector emissions
-  const availableYears = sectorEmissions?.sectors
-    ? Object.keys(sectorEmissions.sectors)
-        .map(Number)
-        .filter(
-          (year) =>
-            !isNaN(year) &&
-            Object.keys(sectorEmissions.sectors[year] || {}).length > 0,
-        )
-        .sort((a, b) => b - a)
+  const headerStats = useMunicipalityDetailHeaderStats(
+    municipality,
+    lastYear,
+    lastYearEmissionsTon,
+  );
+
+  const requirementsInProcurement = municipality
+    ? getProcurementRequirementsText(municipality.procurementScore, t)
+    : "";
+
+  const emissionsData = municipality
+    ? transformEmissionsData(municipality)
     : [];
 
-  // Use the first available year as default if selectedYear is not in availableYears
-  const currentYear = availableYears.includes(parseInt(selectedYear))
-    ? parseInt(selectedYear)
-    : availableYears[0] || 2023;
+  const { selectedYear, setSelectedYear, availableYears, currentYear } =
+    useSectorYearSelection(sectorEmissions, lastYear);
 
-  // Prepare SEO data
-  const canonicalUrl = `https://klimatkollen.se/municipalities/${id}`;
-  const pageTitle = `${municipality.name} - ${t(
-    "municipalityDetailPage.metaTitle",
-  )} - Klimatkollen`;
-  const pageDescription = t("municipalityDetailPage.metaDescription", {
-    municipality: municipality.name,
-    emissions: lastYearEmissionsTon,
-    year: lastYear,
-  });
-
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@type": "GovernmentOrganization",
-    name: `${municipality.name} kommun`,
-    description: pageDescription,
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: municipality.name,
-      addressRegion: municipality.region,
-      addressCountry: "SE",
-    },
+  return {
+    t,
+    municipality,
+    loading,
+    error,
+    currentLanguage,
+    sectorEmissions,
+    getSectorInfo,
+    filteredSectors,
+    setFilteredSectors,
+    selectedYear,
+    setSelectedYear,
+    lastYear,
+    lastYearEmissionsTon,
+    headerStats,
+    requirementsInProcurement,
+    emissionsData,
+    availableYears,
+    currentYear,
   };
+}
 
-  const evcp = municipality.electricVehiclePerChargePoints;
+const HEADER_HELP_ITEMS: DataGuideItemId[] = [
+  "municipalityTotalEmissions",
+  "detailWhyDataDelay",
+  "municipalityDeeperChanges",
+  "municipalityConsumptionEmissionPerPerson",
+  "municipalityLocalVsConsumption",
+];
+
+const SUSTAINABLE_TRANSPORT_HELP_ITEMS: DataGuideItemId[] = [
+  "municipalityClimatePlans",
+  "municipalityProcurement",
+  "municipalityElectricCarShare",
+  "municipalityChargingPoints",
+  "municipalityBicyclePaths",
+];
+
+export function MunicipalityDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  const {
+    t,
+    municipality,
+    loading,
+    error,
+    currentLanguage,
+    sectorEmissions,
+    getSectorInfo,
+    filteredSectors,
+    setFilteredSectors,
+    selectedYear,
+    setSelectedYear,
+    lastYear,
+    lastYearEmissionsTon,
+    headerStats,
+    requirementsInProcurement,
+    emissionsData,
+    availableYears,
+    currentYear,
+  } = useMunicipalityPageData(id);
+
+  // Generate data-driven SEO meta (memoized to prevent re-renders)
+  const seoMeta = useMemo(() => {
+    if (!municipality) {
+      // Fallback to route-level SEO when data not available
+      return getSeoForRoute(location.pathname, { id: id || "" });
+    }
+
+    return generateMunicipalitySeoMeta(municipality, location.pathname, {
+      lastYear,
+      lastYearEmissionsTon,
+    });
+  }, [municipality, location.pathname, lastYear, lastYearEmissionsTon, id]);
+
+  if (loading) return <PageLoading />;
+  if (error) return <PageError />;
+  if (!municipality) return <PageNoData />;
 
   return (
     <>
-      <PageSEO
-        title={pageTitle}
-        description={pageDescription}
-        canonicalUrl={canonicalUrl}
-        structuredData={structuredData}
-      >
-        <h1>
-          {municipality.name} - {t("municipalityDetailPage.parisAgreement")}
-        </h1>
-        <p>
-          {t("municipalityDetailPage.seoText.intro", {
-            municipality: municipality.name,
-            emissions: lastYearEmissionsTon,
-            year: lastYear,
-          })}
-        </p>
-        <h2>{t("municipalityDetailPage.seoText.emissionsHeading")}</h2>
-        <p>
-          {t("municipalityDetailPage.seoText.emissionsText", {
-            municipality: municipality.name,
-            reduction: municipality.neededEmissionChangePercent?.toFixed(1),
-            budget: municipality.budget
-              ? (municipality.budget / 1000).toFixed(1)
-              : null,
-          })}
-        </p>
-        <h2>{t("municipalityDetailPage.seoText.climateGoalsHeading")}</h2>
-        <p>
-          {t("municipalityDetailPage.seoText.climateGoalsText", {
-            municipality: municipality.name,
-            budgetRunsOut:
-              municipality.budgetRunsOut ||
-              t("municipalityDetailPage.budgetHolds"),
-          })}
-        </p>
-        <h2>{t("municipalityDetailPage.seoText.consumptionHeading")}</h2>{" "}
-        <p>
-          {t("municipalityDetailPage.seoText.consumptionText", {
-            municipality: municipality.name,
-            consumption: municipality.totalConsumptionEmission.toFixed(1),
-          })}
-        </p>
-        <h2>{t("municipalityDetailPage.seoText.transportHeading")}</h2>
-        <p>
-          {t("municipalityDetailPage.seoText.transportText", {
-            municipality: municipality.name,
-            bikeMeters: municipality.bicycleMetrePerCapita.toFixed(1),
-            evGrowth: municipality.electricCarChangePercent.toFixed(1),
-          })}
-        </p>
-      </PageSEO>
+      {/* Only render SEO when data is available, otherwise Layout will use route-level SEO */}
+      {municipality && <Seo meta={seoMeta} />}
 
-      <div className="space-y-16 max-w-[1400px] mx-auto">
-        <div className="bg-black-2 rounded-level-1 p-8 md:p-16">
-          <Text className="text-4xl md:text-8xl">{municipality.name}</Text>
-          <Text className="text-grey">{municipality.region}</Text>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 md:gap-16 mt-8">
-            <MunicipalityStatCard
-              title={t("municipalityDetailPage.totalEmissions", {
-                year: lastYear,
-              })}
-              value={lastYearEmissionsTon}
-              unit={t("emissionsUnit")}
-              valueClassName="text-orange-2"
-              info={true}
-              infoText={t("municipalityDetailPage.totalEmissionsTooltip")}
+      <DetailWrapper>
+        <DetailHeader
+          name={municipality.name}
+          logoUrl={municipality.logoUrl}
+          helpItems={HEADER_HELP_ITEMS}
+          stats={headerStats}
+          headerChip={
+            <ComparisonDetailChip
+              linkTo={buildComparisonLinkTo("municipality", municipality.name)}
+              variant="municipality"
+              name={municipality.name}
             />
-            <MunicipalityStatCard
-              title={
-                !municipality.budgetRunsOut
-                  ? t("municipalityDetailPage.budgetKept")
-                  : new Date(municipality.budgetRunsOut) > new Date()
-                    ? t("municipalityDetailPage.budgetRunsOut")
-                    : t("municipalityDetailPage.budgetRanOut")
+          }
+          supplementalData={
+            <TerritorySupplementalData
+              region={municipality.region}
+              regionLinkTo={
+                municipality.region
+                  ? getEntityDetailPath("region", municipality.region)
+                  : undefined
               }
-              value={
-                !municipality.budgetRunsOut
-                  ? t("municipalityDetailPage.budgetHolds")
-                  : municipality.budgetRunsOut.toString()
-              }
-              valueClassName={
-                !municipality.budgetRunsOut ? "text-green-3" : "text-pink-3"
-              }
+              politicalRule={municipality.politicalRule}
+              politicalKSO={municipality.politicalKSO}
             />
-            <MunicipalityStatCard
-              title={t("municipalityDetailPage.hitNetZero")}
-              value={
-                municipality.hitNetZero
-                  ? localizeUnit(
-                      new Date(municipality.hitNetZero),
-                      currentLanguage,
-                    ) || t("municipalityDetailPage.never")
-                  : t("municipalityDetailPage.never")
-              }
-              valueClassName={cn(
-                !municipality.hitNetZero ||
-                  new Date(municipality.hitNetZero) > new Date("2050-01-01")
-                  ? "text-pink-3"
-                  : "text-green-3",
-              )}
-            />
-          </div>
-        </div>
+          }
+        />
 
-        <MunicipalityEmissions
-          municipality={municipality}
+        <TerritoryEmissions
           emissionsData={emissionsData}
           sectorEmissions={sectorEmissions}
         />
 
-        {sectorEmissions?.sectors && availableYears.length > 0 && (
-          <div className={cn("bg-black-2 rounded-level-1 py-8 md:py-16")}>
-            <div className="px-8 md:px-16">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-                <Text className="text-2xl md:text-4xl">
-                  {t("municipalityDetailPage.sectorEmissions")}
-                </Text>
-
-                <YearSelector
-                  selectedYear={selectedYear}
-                  onYearChange={setSelectedYear}
-                  availableYears={availableYears}
-                  translateNamespace="municipalityDetailPage"
-                />
-              </div>
-
-              <Text className="text-grey">
-                {t("municipalityDetailPage.sectorEmissionsYear", {
-                  year: currentYear,
-                })}
-              </Text>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
-                <MunicipalitySectorPieChart
-                  sectorEmissions={sectorEmissions}
-                  year={currentYear}
-                  filteredSectors={filteredSectors}
-                  onFilteredSectorsChange={setFilteredSectors}
-                />
-                {Object.keys(sectorEmissions.sectors[currentYear] || {})
-                  .length > 0 && (
-                  <MunicipalitySectorLegend
-                    data={Object.entries(
-                      sectorEmissions.sectors[currentYear] || {},
-                    ).map(([sector, value]) => ({
-                      name: sector,
-                      value,
-                      color: "",
-                    }))}
-                    total={Object.values(
-                      sectorEmissions.sectors[currentYear] || {},
-                    ).reduce((sum, value) => sum + value, 0)}
-                    filteredSectors={filteredSectors}
-                    onFilteredSectorsChange={setFilteredSectors}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        <MunicipalitySection
-          title={t("municipalityDetailPage.futureEmissions")}
-          items={[
-            {
-              title: t("municipalityDetailPage.annualChangeSince2015"),
-              value: `${formatPercentChange(
-                municipality.historicalEmissionChangePercent,
-                currentLanguage,
-              )}`,
-              valueClassName: cn(
-                municipality.historicalEmissionChangePercent > 0
-                  ? "text-pink-3"
-                  : "text-orange-2",
-              ),
-            },
-            {
-              title: t("municipalityDetailPage.reductionToMeetParis"),
-              value: municipality.neededEmissionChangePercent
-                ? `${formatPercentChange(
-                    -municipality.neededEmissionChangePercent,
-                    currentLanguage,
-                  )}`
-                : t("municipalityDetailPage.cannotReduceToParis"),
-              valueClassName: meetsParis ? "text-green-3" : "text-pink-3",
-            },
-            {
-              title: t("municipalityDetailPage.consumptionEmissionsPerCapita"),
-              value: localizeUnit(
-                municipality.totalConsumptionEmission,
-                currentLanguage,
-              ),
-              valueClassName: "text-orange-2",
-            },
-          ]}
+        <SectorEmissionsChart
+          sectorEmissions={sectorEmissions}
+          availableYears={availableYears}
+          selectedYear={selectedYear}
+          onYearChange={setSelectedYear}
+          currentYear={currentYear}
+          getSectorInfo={getSectorInfo}
+          filteredSectors={filteredSectors}
+          onFilteredSectorsChange={setFilteredSectors}
+          helpItems={["municipalityAndRegionEmissionSources"]}
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          <MunicipalityLinkCard
-            title={t("municipalityDetailPage.climatePlan")}
-            description={
-              municipality.climatePlanYear
-                ? t("municipalityDetailPage.adopted", {
-                    year: municipality.climatePlanYear,
-                  })
-                : t("municipalityDetailPage.noClimatePlan")
-            }
-            link={
-              municipality.climatePlanLink
-                ? municipality.climatePlanLink
-                : undefined
-            }
-            descriptionClassName={
-              municipality.climatePlanYear ? "text-green-3" : "text-pink-3"
-            }
-          />
-          <MunicipalityLinkCard
-            title={t("municipalityDetailPage.procurementRequirements")}
-            description={requirementsInProcurement}
-            link={municipality.procurementLink || undefined}
-            descriptionClassName={
-              municipality.procurementScore === "2"
-                ? "text-green-3"
-                : "text-pink-3"
-            }
-          />
-        </div>
+        <MunicipalityLinkCards
+          municipality={municipality}
+          requirementsInProcurement={requirementsInProcurement}
+          t={t}
+        />
 
-        <MunicipalitySection
+        <DetailSection
           title={t("municipalityDetailPage.sustainableTransport")}
-          items={[
-            {
-              title: t("municipalityDetailPage.electricCarChange"),
-              value: `${formatPercent(
-                municipality.electricCarChangePercent,
-                currentLanguage,
-                true,
-              )}`,
-              valueClassName: "text-orange-2",
-            },
-            {
-              title: t("municipalityDetailPage.electricCarsPerChargePoint"),
-              value: evcp
-                ? localizeUnit(evcp, currentLanguage)
-                : t("municipalityDetailPage.noChargePoints"),
-              valueClassName:
-                evcp && evcp > 10 ? "text-pink-3" : "text-green-3",
-            },
-            {
-              title: t("municipalityDetailPage.bicycleMetrePerCapita"),
-              value: localizeUnit(
-                municipality.bicycleMetrePerCapita,
-                currentLanguage,
-              ),
-              valueClassName: "text-orange-2",
-            },
-          ]}
+          items={getSustainableTransportItems(municipality, currentLanguage, t)}
+          helpItems={SUSTAINABLE_TRANSPORT_HELP_ITEMS}
         />
-      </div>
+      </DetailWrapper>
     </>
   );
 }

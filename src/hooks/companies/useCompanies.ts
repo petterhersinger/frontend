@@ -1,31 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getCompanies } from "@/lib/api";
-import type { paths } from "@/lib/api-types";
-import { cleanEmissions } from "@/utils/cleanEmissions";
-
-// Get company type from API types
-type Company = NonNullable<
-  paths["/companies/"]["get"]["responses"][200]["content"]["application/json"]
->[0];
-
-// Define the modified reporting period type with added IDs
-type ReportingPeriodWithIds = Company["reportingPeriods"][0] & {
-  id: string;
-  emissions:
-    | (Company["reportingPeriods"][0]["emissions"] & {
-        id: string;
-        biogenicEmissions: null;
-      })
-    | null;
-};
-
-export interface RankedCompany extends Omit<Company, "reportingPeriods"> {
-  reportingPeriods: ReportingPeriodWithIds[];
-  metrics: {
-    emissionsReduction: number;
-    displayReduction: string;
-  };
-}
+import { cleanEmissions } from "@/utils/data/cleaning";
+import type { RankedCompany, ReportingPeriodFromList } from "@/types/company";
 
 function formatReductionValue(value: number): string {
   if (value > 200) return ">200";
@@ -33,7 +9,16 @@ function formatReductionValue(value: number): string {
   return value.toFixed(1);
 }
 
-export function useCompanies() {
+interface ICompaniesReturn {
+  companies: RankedCompany[];
+  companiesLoading: boolean;
+  companiesError: Error | null;
+  getCompaniesBySector: (sectorCode: string) => RankedCompany[];
+}
+
+export function useCompanies(options?: {
+  enabled?: boolean;
+}): ICompaniesReturn {
   const {
     data: companies = [],
     isLoading,
@@ -41,11 +26,13 @@ export function useCompanies() {
   } = useQuery({
     queryKey: ["companies"],
     queryFn: getCompanies,
+    enabled: options?.enabled ?? true,
+    staleTime: 1800000,
     select: (data): RankedCompany[] => {
       return data.map((company) => {
         // Calculate emissions reduction
-        const latestPeriod = company.reportingPeriods[0];
-        const previousPeriod = company.reportingPeriods[1];
+        const latestPeriod = company.reportingPeriods?.[0];
+        const previousPeriod = company.reportingPeriods?.[1];
         const currentEmissions =
           latestPeriod?.emissions?.calculatedTotalEmissions;
         const previousEmissions =
@@ -58,11 +45,12 @@ export function useCompanies() {
 
         return {
           ...company,
-          reportingPeriods: company.reportingPeriods.map((period) => ({
-            ...period,
-            id: period.startDate,
-            emissions: cleanEmissions(period.emissions),
-          })),
+          reportingPeriods: (company.reportingPeriods || []).map(
+            (period): ReportingPeriodFromList => ({
+              ...period,
+              emissions: cleanEmissions(period.emissions),
+            }),
+          ),
           metrics: {
             emissionsReduction,
             displayReduction: formatReductionValue(emissionsReduction),
@@ -84,8 +72,8 @@ export function useCompanies() {
 
   return {
     companies,
-    loading: isLoading,
-    error,
+    companiesLoading: isLoading,
+    companiesError: error,
     getCompaniesBySector,
   };
 }

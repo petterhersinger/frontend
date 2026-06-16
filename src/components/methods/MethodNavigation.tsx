@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { methodologySections } from "@/lib/methods/methodologyData";
 import { useScreenSize } from "@/hooks/useScreenSize";
 
@@ -20,6 +21,7 @@ export function MethodologyNavigation({
     Object.keys(methodologySections),
   );
   const { isMobile } = useScreenSize();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (isMobile) {
@@ -39,6 +41,7 @@ export function MethodologyNavigation({
 
   // Scroll to MethodContent on mobile when a method is selected
   const handleMethodChange = (method: string) => {
+    navigate(`?view=${method}`);
     onMethodChange(method);
     if (isMobile && contentRef?.current) {
       setTimeout(() => {
@@ -62,6 +65,7 @@ export function MethodologyNavigation({
         {Object.entries(methodologySections).map(([category, methods]) => (
           <li key={category}>
             <button
+              type="button"
               onClick={() => toggleCategory(category)}
               className="flex justify-between items-center w-full p-3 my-1 text-left font-medium text-white hover:bg-black-1 transition-colors duration-200 rounded-lg"
               aria-expanded={expandedCategories.includes(category)}
@@ -79,7 +83,9 @@ export function MethodologyNavigation({
                 {methods.map((method) => (
                   <li key={method.id}>
                     <button
-                      onClick={() => handleMethodChange(method.id)}
+                      onClick={() => {
+                        handleMethodChange(method.id);
+                      }}
                       className={`w-full p-2 my-0.5 text-left text-sm rounded-lg transition-colors duration-200 ${
                         selectedMethod === method.id
                           ? "bg-black-1 text-blue-3 font-medium"

@@ -1,57 +1,90 @@
-import { useParams } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useParams, useLocation } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { ComparisonDetailChip } from "@/components/compare/ComparisonDetailChip";
+import { buildComparisonLinkTo } from "@/utils/compare/comparisonUtils";
+import { useTranslation } from "react-i18next";
 import { useCompanyDetails } from "@/hooks/companies/useCompanyDetails";
 import { CompanyOverview } from "@/components/companies/detail/overview/CompanyOverview";
-import { CompanyHistory } from "@/components/companies/detail/CompanyHistory";
-import { Text } from "@/components/ui/text";
-import { useTranslation } from "react-i18next";
-import { PageSEO } from "@/components/SEO/PageSEO";
-import { createSlug } from "@/lib/utils";
+import { CompanyOverviewNoData } from "@/components/companies/detail/overview/CompanyOverviewNoData";
+import { EmissionsHistory } from "@/components/companies/detail/history/EmissionsHistory";
+import { Seo } from "@/components/SEO/Seo";
 import { CompanyScope3 } from "@/components/companies/detail/CompanyScope3";
-import { useDataGuide } from "@/data-guide/useDataGuide";
+import { useLanguage } from "@/components/LanguageProvider";
+import RelatableNumbers from "@/components/relatableNumbers";
+import type { Scope3Category } from "@/types/company";
+import { PageLoading } from "@/components/pageStates/Loading";
+import { PageError } from "@/components/pageStates/Error";
+import { PageNoData } from "@/components/pageStates/NoData";
+import { calculateEmissionsChange } from "@/utils/calculations/emissionsCalculations";
+import { generateCompanySeoMeta } from "@/utils/seo/entitySeo";
+import { getSeoForRoute } from "@/seo/routes";
+import { yearFromIsoDate } from "@/utils/date";
 
 export function CompanyDetailPage() {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string; slug?: string }>();
+  const location = useLocation();
   // The id parameter is always the Wikidata ID (Q-number)
   // It's either directly from /companies/:id or extracted from /foretag/:slug-:id
   const { company, loading, error } = useCompanyDetails(id!);
   const [selectedYear, setSelectedYear] = useState<string>("latest");
+  const { currentLanguage } = useLanguage();
 
-  useDataGuide(["changeRates", "companySector", "companyTurnover", "tco2e"]);
+  // SEO meta: must run unconditionally (hooks rules). Fallback to route-level when no company.
+  const latestYear = company?.reportingPeriods?.[0]
+    ? Number(yearFromIsoDate(company.reportingPeriods[0].endDate))
+    : new Date().getFullYear();
 
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
+  const seoMeta = useMemo(() => {
+    if (!company) {
+      return getSeoForRoute(location.pathname, { id: id || "" });
+    }
+    return generateCompanySeoMeta(company, location.pathname, {
+      latestYear,
+    });
+  }, [company, location.pathname, latestYear, id]);
 
   if (loading) {
-    return (
-      <div className="animate-pulse space-y-16">
-        <div className="h-12 w-1/3 bg-black-1 rounded" />
-        <div className="h-96 bg-black-1 rounded-level-1" />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error) {
     return (
-      <div className="text-center py-24">
-        <Text variant="h3" className="text-red-500 mb-4">
-          {t("companyDetailPage.errorTitle")}
-        </Text>
-        <Text variant="body">{t("companyDetailPage.errorDescription")}</Text>
-      </div>
+      <PageError
+        titleKey="companyDetailPage.errorTitle"
+        descriptionKey="companyDetailPage.errorDescription"
+      />
     );
   }
 
-  if (!company || !company.reportingPeriods.length) {
+  if (!company) {
     return (
-      <div className="text-center py-24">
-        <Text variant="h3" className="text-red-500 mb-4">
-          {t("companyDetailPage.notFoundTitle")}
-        </Text>
-        <Text variant="body">{t("companyDetailPage.notFoundDescription")}</Text>
-      </div>
+      <PageNoData
+        titleKey="companyDetailPage.notFoundTitle"
+        descriptionKey="companyDetailPage.notFoundDescription"
+      />
+    );
+  }
+
+  const comparisonChip = (
+    <ComparisonDetailChip
+      linkTo={buildComparisonLinkTo("company", company.wikidataId)}
+      variant="company"
+      name={company.name}
+    />
+  );
+
+  if (!company.reportingPeriods?.length) {
+    return (
+      <>
+        <Seo meta={seoMeta} />
+        <div className="mx-auto max-w-[1400px] space-y-8 md:space-y-16">
+          <CompanyOverviewNoData
+            company={company}
+            headerChip={comparisonChip}
+          />
+        </div>
+      </>
     );
   }
 
@@ -63,7 +96,7 @@ export function CompanyDetailPage() {
     selectedYear === "latest"
       ? sortedPeriods[0]
       : sortedPeriods.find(
-          (p) => new Date(p.endDate).getFullYear().toString() === selectedYear,
+          (p) => yearFromIsoDate(p.endDate) === selectedYear,
         ) || sortedPeriods[0];
 
   const selectedIndex = sortedPeriods.findIndex(
@@ -74,110 +107,51 @@ export function CompanyDetailPage() {
       ? sortedPeriods[selectedIndex + 1]
       : undefined;
 
-  // Get the latest reporting period for SEO content
-  const latestPeriod = sortedPeriods[0];
-  const latestYear = latestPeriod
-    ? new Date(latestPeriod.endDate).getFullYear()
-    : new Date().getFullYear();
+  const prevEmissions = previousPeriod?.emissions?.calculatedTotalEmissions;
 
-  // Calculate total emissions for SEO content
-  const totalEmissions = latestPeriod?.emissions?.calculatedTotalEmissions;
-  const formattedEmissions = totalEmissions
-    ? totalEmissions >= 1000
-      ? (totalEmissions / 1000).toFixed(1) + " tusen"
-      : totalEmissions.toFixed(1)
-    : "N/A";
+  const validEmissionsChangeNumber = prevEmissions
+    ? Math.abs(
+        selectedPeriod?.emissions?.calculatedTotalEmissions - prevEmissions,
+      )
+    : null;
 
-  // Get industry for SEO content
-  const industry =
-    company.industry?.industryGics?.sv?.sectorName ||
-    t("companyDetailPage.unknownIndustry");
+  const emissionsChangeStatus =
+    selectedPeriod?.emissions?.calculatedTotalEmissions - prevEmissions > 0
+      ? "increased"
+      : "decreased";
 
-  // Prepare SEO data
-  const canonicalUrl = `https://klimatkollen.se/foretag/${createSlug(
-    company.name,
-  )}-${id}`;
-  const pageTitle = `${company.name} - ${t(
-    "companyDetailPage.metaTitle",
-  )} - Klimatkollen`;
-  const pageDescription = t("companyDetailPage.metaDescription", {
-    company: company.name,
-    industry: industry,
-  });
-
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    name: company.name,
-    description: company.description,
-    url: canonicalUrl,
-    industry: industry,
-  };
+  // Calculate emissions change from previous period
+  const yearOverYearChange = calculateEmissionsChange(
+    selectedPeriod,
+    previousPeriod,
+  );
 
   return (
     <>
-      <PageSEO
-        title={pageTitle}
-        description={pageDescription}
-        canonicalUrl={canonicalUrl}
-        structuredData={structuredData}
-      >
-        <h1>
-          {company.name} - {t("companyDetailPage.seoText.climateData")}
-        </h1>
-        <p>
-          {t("companyDetailPage.seoText.intro", {
-            company: company.name,
-            industry: industry,
-          })}
-        </p>
-        <h2>{t("companyDetailPage.seoText.emissionsHeading")}</h2>
-        <p>
-          {t("companyDetailPage.seoText.emissionsText", {
-            company: company.name,
-            emissions: formattedEmissions,
-            year: latestYear,
-          })}
-        </p>
-        <h2>{t("companyDetailPage.seoText.industryHeading")}</h2>
-        <p>
-          {t("companyDetailPage.seoText.industryText", {
-            company: company.name,
-            industry: industry,
-          })}
-        </p>
-        {company.goals && company.goals.length > 0 && (
-          <>
-            <h2>{t("companyDetailPage.seoText.goalsHeading")}</h2>
-            <p>
-              {t("companyDetailPage.seoText.goalsText", {
-                company: company.name,
-              })}
-            </p>
-          </>
-        )}
-        {company.initiatives && company.initiatives.length > 0 && (
-          <>
-            <h2>{t("companyDetailPage.seoText.initiativesHeading")}</h2>
-            <p>
-              {t("companyDetailPage.seoText.initiativesText", {
-                company: company.name,
-              })}
-            </p>
-          </>
-        )}
-      </PageSEO>
+      {/* Only render SEO when data is available, otherwise Layout will use route-level SEO */}
+      {company && <Seo meta={seoMeta} />}
 
-      <div className="space-y-8 md:space-y-16 max-w-[1400px] mx-auto">
+      <div className="mx-auto max-w-[1400px] space-y-8 md:space-y-16">
         <CompanyOverview
           company={company}
           selectedPeriod={selectedPeriod}
           previousPeriod={previousPeriod}
           onYearSelect={setSelectedYear}
           selectedYear={selectedYear}
+          yearOverYearChange={yearOverYearChange}
+          headerChip={comparisonChip}
         />
+        {validEmissionsChangeNumber && validEmissionsChangeNumber > 100 && (
+          <RelatableNumbers
+            emissionsChange={validEmissionsChangeNumber}
+            currentLanguage={currentLanguage}
+            companyName={company.name}
+            emissionsChangeStatus={emissionsChangeStatus}
+            yearOverYearChange={yearOverYearChange}
+          />
+        )}
 
-        <CompanyHistory company={company} />
+        <EmissionsHistory company={company} />
         <CompanyScope3
           emissions={selectedPeriod.emissions!}
           historicalData={sortedPeriods
@@ -187,17 +161,23 @@ export function CompanyDetailPage() {
                 period.emissions.scope3.categories.length > 0,
             )
             .map((period) => ({
-              year: new Date(period.endDate).getFullYear(),
+              year: Number(yearFromIsoDate(period.endDate)),
               total: period.emissions!.scope3!.calculatedTotalEmissions!,
               unit:
                 period.emissions!.scope3!.statedTotalEmissions?.unit ||
                 t("emissionsUnit"),
-              categories: period.emissions!.scope3!.categories!,
+              categories: period
+                .emissions!.scope3!.categories!.filter(
+                  (cat: Scope3Category) => cat.total !== null,
+                )
+                .map((cat: Scope3Category) => ({
+                  category: cat.category,
+                  total: cat.total as number,
+                  unit: cat.unit,
+                })),
             }))
             .sort((a, b) => a.year - b.year)}
         />
-
-        {/* <CompanySectorComparison company={company} /> */}
       </div>
     </>
   );

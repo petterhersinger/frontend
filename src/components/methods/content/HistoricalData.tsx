@@ -1,41 +1,23 @@
 import { useTranslation } from "react-i18next";
-import { Text } from "@/components/ui/text";
-
-interface SectionProps {
-  title: string;
-  children: React.ReactNode;
-}
-
-const Section = ({ title, children }: SectionProps) => (
-  <div className="space-y-4">
-    <Text className="text-blue-2 font-bold text-2xl">{title}</Text>
-    {children}
-  </div>
-);
+import { MethodSection } from "@/components/layout/MethodSection";
 
 export const HistoricalDataContent = () => {
   const { t } = useTranslation();
   return (
     <div className="prose prose-invert mx-auto space-y-8">
-      <Section
+      <MethodSection
         title={t("methodsPage.company.historicalData.goals.title")}
       >
-        <p>
-          {t("methodsPage.company.historicalData.goals.paragraph1")}
-        </p>
-      </Section>
+        <p>{t("methodsPage.company.historicalData.goals.paragraph1")}</p>
+      </MethodSection>
 
-      <Section
-        title={t(
-          "methodsPage.company.historicalData.historicEmissions.title",
-        )}
+      <MethodSection
+        title={t("methodsPage.company.historicalData.historicEmissions.title")}
       >
         <p>
-          {t(
-            "methodsPage.company.historicalData.historicEmissions.paragraph1",
-          )}
+          {t("methodsPage.company.historicalData.historicEmissions.paragraph1")}
         </p>
-      </Section>
+      </MethodSection>
     </div>
   );
 };

@@ -47,6 +47,24 @@ export const useTeamMembers = () => {
       description: t("team.catharina.description"),
       imageUrl: "/people/catharina.jpeg",
     },
+    {
+      name: "Elin Fritiofsson",
+      role: t("team.elin.role"),
+      description: t("team.elin.description"),
+      imageUrl: "/people/elin.jpg",
+    },
+    {
+      name: "Carl Wirén",
+      role: t("team.carl.role"),
+      description: t("team.carl.description"),
+      imageUrl: "/people/carl.jpg",
+    },
+    {
+      name: "Myvizhi Praveen Kumar",
+      role: t("team.myvi.role"),
+      description: t("team.myvi.description"),
+      imageUrl: "/people/myvi.jpg",
+    },
   ];
 
   return teamMembers;

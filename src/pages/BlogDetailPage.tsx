@@ -1,70 +1,29 @@
-import { useParams, Link, useLocation } from "react-router-dom";
-import { useState, useEffect } from "react";
+import { useParams, Link } from "react-router-dom";
+import { useState } from "react";
 import { CalendarDays, Clock, ArrowLeft, Share2, Check } from "lucide-react";
-import { Text } from "@/components/ui/text";
-import { Button } from "@/components/ui/button";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
-import { BlogPostMeta, blogMetadata } from "../lib/blog/blogPostsList";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { Text } from "@/components/ui/text";
 import { useScreenSize } from "@/hooks/useScreenSize";
-
-// Import Markdown files
-const markdownFiles = import.meta.glob("/src/lib/blog/posts/*.md", {
-  as: "raw",
-  eager: true,
-});
+import { localizeUnit } from "@/utils/formatting/localization";
+import { useLanguage } from "@/components/LanguageProvider";
+import { useBlogPost, getBlogPost } from "@/hooks/useBlogPosts";
+import { blogMetadataByLanguage } from "@/lib/blog/blogPostsList";
+import { LocalizedLink } from "@/components/LocalizedLink";
 
 export function BlogDetailPage() {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
-  const [blogPost, setBlogPost] = useState<{
-    metadata: BlogPostMeta;
-    content: string;
-  } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { blogPost, blogPostsLoading, blogPostsError } = useBlogPost(id!);
   const [copied, setCopied] = useState(false);
-  const location = useLocation();
   const { isMobile } = useScreenSize();
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [location.pathname]);
-
-  useEffect(() => {
-    if (!id) return;
-    const filePath = `/src/lib/blog/posts/${id}.md`;
-    const rawMarkdown = markdownFiles[filePath];
-
-    if (!rawMarkdown) {
-      console.error(`❌ Markdown file not found: ${filePath}`);
-      setBlogPost(null);
-      setLoading(false);
-      return;
-    }
-
-    const extractedMetadata = extractMetadata(rawMarkdown);
-    const metadata = blogMetadata.find((post) => post.id === id);
-
-    if (!metadata) {
-      console.error(`❌ Metadata not found for post: ${id}`);
-      setBlogPost(null);
-      setLoading(false);
-      return;
-    }
-
-    setBlogPost({ metadata, content: extractedMetadata });
-    setLoading(false);
-  }, [id]);
-
-  const extractMetadata = (rawMarkdown: string) => {
-    const frontmatterRegex = /^---\n([\s\S]*?)\n---\n/;
-    return rawMarkdown.replace(frontmatterRegex, "").trim();
-  };
+  const { currentLanguage } = useLanguage();
 
   const handleShare = async () => {
     const shareUrl = window.location.href;
@@ -90,12 +49,20 @@ export function BlogDetailPage() {
     }
   };
 
-  if (loading) return <div>{t("blogDetailPage.loading")}</div>;
+  if (blogPostsLoading) return <div>{t("blogDetailPage.loading")}</div>;
+  if (blogPostsError) return <div>{t("blogDetailPage.postNotFound")}</div>;
   if (!blogPost) return <div>{t("blogDetailPage.postNotFound")}</div>;
 
   const relatedPosts = blogPost.metadata.relatedPosts
     ? blogPost.metadata.relatedPosts
-        .map((relatedId) => blogMetadata.find((post) => post.id === relatedId))
+        .map((relatedId) => {
+          const metadata = blogMetadataByLanguage[currentLanguage].find(
+            (m) => m.id === relatedId,
+          );
+          return (
+            getBlogPost(metadata, currentLanguage).blogPost?.metadata ?? null
+          );
+        })
         .filter(Boolean)
     : [];
 
@@ -108,10 +75,10 @@ export function BlogDetailPage() {
       {/* Navigation */}
       <div className="flex items-center justify-between">
         <Button variant="ghost" size="sm" className="gap-2" asChild>
-          <a href="/articles">
+          <LocalizedLink to="/articles">
             <ArrowLeft className="w-4 h-4" />
             {t("blogDetailPage.back")}
-          </a>
+          </LocalizedLink>
         </Button>
         <Button
           variant="ghost"
@@ -132,12 +99,12 @@ export function BlogDetailPage() {
       <div className={`space-y-${isMobile ? "4" : "8"}`}>
         <div className="flex flex-wrap items-center gap-4">
           <span className="px-3 py-1 bg-blue-5/50 rounded-full text-blue-2 text-sm">
-            {blogPost.metadata.category}
+            {t("insightCategories." + blogPost.metadata.category)}
           </span>
           <div className="flex items-center gap-2 text-grey text-sm">
             <CalendarDays className="w-4 h-4" />
             <span>
-              {new Date(blogPost.metadata.date).toLocaleDateString("sv-SE")}
+              {localizeUnit(new Date(blogPost.metadata.date), currentLanguage)}
             </span>
           </div>
           <div className="flex items-center gap-2 text-grey text-sm">
@@ -178,6 +145,7 @@ export function BlogDetailPage() {
             src={blogPost.metadata.author.avatar}
             alt={blogPost.metadata.author.name}
             className="w-16 h-16 rounded-full object-cover"
+            loading="lazy"
           />
           <div>
             <Text variant="body">{blogPost.metadata.author.name}</Text>
@@ -195,6 +163,7 @@ export function BlogDetailPage() {
               <img
                 {...props}
                 className="w-2/3 mx-auto shadow-lg !rounded-lg !overflow-hidden"
+                loading="lazy"
               />
             ),
             a: ({ node, ...props }) => (
@@ -204,6 +173,23 @@ export function BlogDetailPage() {
                 rel="noopener noreferrer"
                 className="underline hover:text-white"
               />
+            ),
+            table: ({ node, ...props }) => (
+              <div className="overflow-x-auto my-8">
+                <table {...props} className="w-full overflow-hidden" />
+              </div>
+            ),
+            thead: ({ node, ...props }) => (
+              <thead {...props} className="bg-blue-5/20" />
+            ),
+            th: ({ node, ...props }) => (
+              <th
+                {...props}
+                className="border border-blue-2/50 px-4 py-3 text-left font-semibold text-blue-2"
+              />
+            ),
+            td: ({ node, ...props }) => (
+              <td {...props} className="border border-slate-500/50 px-4 py-3" />
             ),
           }}
         >
@@ -229,6 +215,7 @@ export function BlogDetailPage() {
                         src={post.image}
                         alt={post.title}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        loading="lazy"
                       />
                     </div>
                     <div className="p-8 space-y-4">

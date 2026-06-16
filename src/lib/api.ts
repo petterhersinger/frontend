@@ -2,16 +2,22 @@ import createClient from "openapi-fetch";
 import type { paths } from "./api-types";
 import { authMiddleware } from "./auth-middleware";
 
-// Determine the base URL based on the environment
-// For sitemap generation (Node.js environment), use the public API
-// For browser environment, use the relative path
-export const baseUrl =
-  typeof window === "undefined" ? "https://api.klimatkollen.se/api" : "/api";
+export const API_BASE_URL = "https://api.unearthdata.ai/api";
+
+// Browser: /api/* (Vite/nginx proxy with Host: api.unearthdata.ai). Node: direct API URL.
+export const baseUrl = typeof window === "undefined" ? API_BASE_URL : "/api";
+
+export function apiUrl(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return typeof window === "undefined"
+    ? `${API_BASE_URL}${normalized}`
+    : `/api${normalized}`;
+}
+
+const timeout = typeof window === "undefined" ? 10000 : undefined;
+
 const client = createClient<paths>({ baseUrl });
 client.use(authMiddleware);
-
-// Set a timeout for API requests during sitemap generation
-const timeout = typeof window === "undefined" ? 10000 : undefined;
 
 const { GET } = createClient<paths>({
   baseUrl,
@@ -27,11 +33,37 @@ const { GET } = createClient<paths>({
     return fetch(request);
   },
 });
+// ...existing code above...
+
+// Global Search API
+export type GlobalSearchApiResponse =
+  paths["/global-search/"]["post"]["responses"][200]["content"]["application/json"];
+
+export async function getGlobalSearch(
+  query: string,
+  currentLanguage: string,
+): Promise<GlobalSearchApiResponse> {
+  try {
+    const { data, error } = await client.POST("/global-search/", {
+      body: {
+        name: query,
+        currentLanguage: currentLanguage,
+      } as paths["/global-search/"]["post"]["requestBody"]["content"]["application/json"],
+    });
+    if (error) throw error;
+    return (data as GlobalSearchApiResponse) || [];
+  } catch (error) {
+    console.error("Error fetching global search results:", error);
+    return [];
+  }
+}
 
 // Auth API
 export async function authenticateWithGithub(code: string) {
   const { data, error } = await client.POST("/auth/github", {
-    body: { code } as any,
+    body: {
+      code,
+    } as paths["/auth/github"]["post"]["requestBody"]["content"]["application/json"],
   });
 
   if (error) throw error;
@@ -62,6 +94,30 @@ export async function getCompanyDetails(id: string) {
   return data;
 }
 
+export type UpdateCompanyDetailsBody =
+  paths["/companies/{id}"]["post"]["requestBody"]["content"]["application/json"];
+
+export type CreateCompanyResponse =
+  paths["/companies/"]["post"]["responses"][200]["content"]["application/json"];
+
+export async function createCompany(body: UpdateCompanyDetailsBody) {
+  const { data, error } = await client.POST("/companies/", { body });
+  if (error) throw error;
+  return data as CreateCompanyResponse;
+}
+
+export async function updateCompanyDetails(
+  companyId: string,
+  body: UpdateCompanyDetailsBody,
+) {
+  const { data, error } = await client.POST("/companies/{id}", {
+    params: { path: { id: companyId } },
+    body,
+  });
+  if (error) throw error;
+  return data;
+}
+
 // Municipalities API
 export async function getMunicipalities() {
   try {
@@ -71,6 +127,21 @@ export async function getMunicipalities() {
   } catch (error) {
     console.error("Error fetching municipalities:", error);
     // Return empty array to avoid undefined errors
+    return [];
+  }
+}
+
+export async function getMunicipalitiesKPIs(): Promise<
+  NonNullable<
+    paths["/municipalities/kpis"]["get"]["responses"][200]["content"]["application/json"]
+  >
+> {
+  try {
+    const { data, error } = await GET("/municipalities/kpis", {});
+    if (error) throw error;
+    return data ?? [];
+  } catch (error) {
+    console.error("Error fetching municipality KPIs:", error);
     return [];
   }
 }
@@ -86,14 +157,14 @@ export async function getMunicipalityDetails(name: string) {
 }
 
 export async function updateReportingPeriods(
-  wikidataId: string,
-  body: paths["/companies/{wikidataId}/reporting-periods"]["post"]["requestBody"]["content"]["application/json"],
+  companyId: string,
+  body: paths["/companies/{id}/reporting-periods"]["post"]["requestBody"]["content"]["application/json"],
 ) {
   const { data, error } = await client.POST(
-    "/companies/{wikidataId}/reporting-periods",
+    "/companies/{id}/reporting-periods",
     {
       params: {
-        path: { wikidataId },
+        path: { id: companyId },
       },
       body,
     },
@@ -120,8 +191,13 @@ export async function downloadCompanies(
   return data;
 }
 
-export async function downloadMunicipalities() {
+export async function downloadMunicipalities(
+  format: "csv" | "json" | "xlsx" = "json",
+) {
   const { data, error } = await client.GET("/municipalities/export", {
+    params: {
+      query: { type: format },
+    },
     parseAs: "blob",
   });
 
@@ -147,50 +223,147 @@ export async function getReportingYears(): Promise<string[]> {
   }
 }
 
-export async function getValidationClaims(): Promise<Record<string, string>> {
-  try {
-    const { data, error } = await client.GET("/validation/claim", {});
-    if (error) throw error;
-    return data;
-  } catch (error) {
-    console.error("Error fetching validation claims:", error);
-    return {};
+export async function assessEmissions(
+  params: paths["/emissions-assessment/"]["post"]["requestBody"]["content"]["application/json"],
+) {
+  const { data, error } = await client.POST("/emissions-assessment/", {
+    body: params,
+  });
+
+  if (error) {
+    if (
+      error.message === "No reporting periods found for the specified years"
+    ) {
+      throw new Error(
+        "No reporting periods found for the selected years. Please choose different years.",
+      );
+    }
+    throw new Error(error.message || "Failed to assess emissions");
   }
+
+  return data;
 }
-export async function createValidationClaim(wikidataId: string, steal = false) {
+
+export async function updateCompanyIndustry(
+  companyId: string,
+  subIndustryCode: string,
+  metadata?: { source?: string; comment?: string },
+  verified?: boolean,
+) {
+  const { data, error } = await client.POST("/companies/{id}/industry", {
+    params: { path: { id: companyId } },
+    body: { industry: { subIndustryCode }, metadata, verified },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function updateCompanyBaseYear(
+  companyId: string,
+  baseYear: number,
+  metadata?: { source?: string; comment?: string },
+  verified?: boolean,
+) {
+  const { data, error } = await client.POST("/companies/{id}/base-year", {
+    params: { path: { id: companyId } },
+    body: { baseYear, metadata, verified },
+  });
+  if (error) throw error;
+  return data;
+}
+
+// GICS Industry API
+export async function getIndustryGics() {
+  const { data, error } = await client.GET("/industry-gics/", {});
+  if (error) throw error;
+  return data;
+}
+
+export const fetchNewsletters = async () => {
   try {
-    const { data, error } = await client.POST(
-      "/validation/claim/{wikidataId}",
-      {
-        params: {
-          path: { wikidataId },
-        },
-        body: { steal }, // empty object
-      },
-    );
+    const response = await fetch(apiUrl("/newsletters/"));
+
+    if (response.ok) {
+      const result = await response.json();
+      return result;
+    }
+  } catch (err) {
+    console.error(err);
+  }
+};
+
+// Regions API
+export async function getRegions() {
+  try {
+    const { data, error } = await GET("/regions/", {});
     if (error) throw error;
-    return data;
+    return data || [];
   } catch (error) {
-    console.error("Error fetching validation claims:", error);
-    return {};
+    console.error("Error fetching regions:", error);
+    // Return empty array to avoid undefined errors
+    return [];
   }
 }
 
-export async function deleteValidationClaim(wikidataId: string) {
+export async function getRegionDetails(name: string) {
+  const { data, error } = await GET("/regions/{name}", {
+    params: { path: { name } },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function getRegionsKPIs() {
   try {
-    const { data, error } = await client.DELETE(
-      "/validation/claim/{wikidataId}",
-      {
-        params: {
-          path: { wikidataId },
-        },
-        body: JSON.stringify({}) as any,
-      },
-    );
+    const { data, error } = await GET("/regions/kpis", {});
     if (error) throw error;
-    return data;
+    return data || [];
   } catch (error) {
-    console.error("Error fetching validation claims:", error);
-    return {};
+    console.error("Error fetching regional KPIs:", error);
+    return [];
+  }
+}
+
+// Nation API
+export async function getNationDetails() {
+  const { data, error } = await GET("/nation/", {});
+  if (error) throw error;
+  return data;
+}
+
+export async function getNationSectorEmissions() {
+  const { data, error } = await GET("/nation/sector-emissions", {});
+  if (error) throw error;
+  return data;
+}
+
+// TODO: Add national data to API, this is prep for next stages
+export async function getNationalData() {
+  try {
+    // const { data, error } = await GET("/national-data/", {});
+    // if (error) throw error;
+    // return data || [];
+  } catch (error) {
+    console.error("Error fetching national data:", error);
+    return [];
+  }
+}
+
+// Company Search API
+export type CompanySearchApiResponse =
+  paths["/companies/search"]["get"]["responses"][200]["content"]["application/json"];
+
+export async function getCompaniesBySearchTerm(
+  q: string,
+): Promise<CompanySearchApiResponse> {
+  try {
+    const { data, error } = await GET("/companies/search", {
+      params: { query: { q } },
+    });
+    if (error) throw error;
+    return (data as CompanySearchApiResponse) || [];
+  } catch (error) {
+    console.error("Error searching companies:", error);
+    return [];
   }
 }

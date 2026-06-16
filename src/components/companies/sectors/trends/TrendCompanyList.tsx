@@ -2,6 +2,9 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { RankedCompany } from "@/types/company";
+import { useLanguage } from "@/components/LanguageProvider";
+import { getCompanyDescription } from "@/utils/business/company";
+import { getCompanyDetailPath } from "@/utils/companyRouting";
 
 interface TrendCompanyListProps {
   category: "decreasing" | "increasing" | "noComparable";
@@ -16,13 +19,17 @@ interface TrendCompanyListProps {
   >;
 }
 
-const TrendCompanyList: React.FC<TrendCompanyListProps> = ({ category, data }) => {
+const TrendCompanyList: React.FC<TrendCompanyListProps> = ({
+  category,
+  data,
+}) => {
   const { t } = useTranslation();
+  const { currentLanguage } = useLanguage();
 
   if (!data || data.length === 0) {
     return (
       <div className="text-sm text-grey text-center py-4">
-        {t("companiesPage.sectorGraphs.noCompaniesInSector")}
+        {t("companyDetailPage.sectorGraphs.noCompaniesInSector")}
       </div>
     );
   }
@@ -32,20 +39,21 @@ const TrendCompanyList: React.FC<TrendCompanyListProps> = ({ category, data }) =
       {category === "noComparable"
         ? data.map((item) => {
             const company = "company" in item ? item.company : item;
+            const description = getCompanyDescription(company, currentLanguage);
             return (
               <div
-                key={company.wikidataId}
+                key={company.id}
                 className="bg-black-1 rounded-lg px-4 py-3 text-sm"
               >
                 <div className="flex justify-between items-start mb-2">
-                  <Link to={`/companies/${company.wikidataId}`}>
+                  <Link to={getCompanyDetailPath(company)}>
                     <div className="font-medium text-white hover:scale-105">
                       {company.name}
                     </div>
                   </Link>
                 </div>
-                {company.description && (
-                  <div className="text-grey">{company.description}</div>
+                {description && (
+                  <div className="text-grey text-xs mt-1">{description}</div>
                 )}
               </div>
             );
@@ -57,13 +65,14 @@ const TrendCompanyList: React.FC<TrendCompanyListProps> = ({ category, data }) =
               baseYear?: string;
               currentYear?: string;
             };
+            const description = getCompanyDescription(company, currentLanguage);
             return (
               <div
-                key={company.wikidataId}
+                key={company.id}
                 className="bg-black-1 rounded-lg px-4 py-3 text-sm"
               >
                 {" "}
-                <Link to={`/companies/${company.wikidataId}`}>
+                <Link to={getCompanyDetailPath(company)}>
                   <div className="flex justify-between items-start mb-2">
                     <div className="font-medium text-white hover:scale-105">
                       {company.name}
@@ -84,14 +93,14 @@ const TrendCompanyList: React.FC<TrendCompanyListProps> = ({ category, data }) =
                 </Link>
                 {baseYear && currentYear && (
                   <div className="text-grey text-xs mb-2">
-                    {t("companiesPage.sectorGraphs.yearRange", {
+                    {t("companyDetailPage.sectorGraphs.yearRange", {
                       baseYear,
                       currentYear,
                     })}
                   </div>
                 )}
-                {company.description && (
-                  <div className="text-grey text-sm">{company.description}</div>
+                {description && (
+                  <div className="text-grey text-xs mt-1">{description}</div>
                 )}
               </div>
             );

@@ -1,7 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Text } from "@/components/ui/text";
 import { useTranslation } from "react-i18next";
+import { Text } from "@/components/ui/text";
 import { useLanguage } from "@/components/LanguageProvider";
 import { articleMetaData } from "../../lib/learn-more/articleList";
 
@@ -23,6 +23,7 @@ export function LearnMoreCard({
           src={article.image}
           alt={t(article.titleKey)}
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading="lazy"
         />
       </div>
       <div className="p-8 space-y-4">

@@ -1,234 +1,120 @@
 import React, { useState } from "react";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  LegendProps,
-} from "recharts";
-import {
-  sectorColors,
-  useSectorNames,
-  getCompanyColors,
-} from "@/hooks/companies/useCompanyFilters";
-import { RankedCompany } from "@/hooks/companies/useCompanies";
+import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { sectorColors, getCompanyColors } from "@/lib/constants/companyColors";
+import { RankedCompany } from "@/types/company";
 import { useScreenSize } from "@/hooks/useScreenSize";
 import { useChartData } from "@/hooks/companies/useChartData";
+import SectorPieChart, {
+  PieChartItem,
+} from "@/components/charts/sectorChart/SectorPieChart";
+import SectorPieLegend from "@/components/charts/sectorChart/SectorPieLegend";
+import { DetailPieSectorGrid } from "@/components/detail/DetailGrid";
 import ChartHeader from "./ChartHeader";
-import { useTranslation } from "react-i18next";
-import PieChartView from "../../CompanyPieChartView";
-import { useResponsiveChartSize } from "@/hooks/useResponsiveChartSize";
-import { cn } from "@/lib/utils";
-import SectorPieLegend from "./SectorPieLegend";
-import CustomTooltip from "../../tooltips/CustomTooltip";
 
 interface EmissionsChartProps {
   companies: RankedCompany[];
   selectedSectors: string[];
 }
 
-type ChartType = "stacked-total" | "pie";
-
-type BarClickData = {
-  activePayload?: { dataKey: string }[];
-  activeLabel?: string;
-};
-
-const formatYAxisTick = (value: number): string => {
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(1)}B`;
-  } else if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(1)}M`;
-  } else if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(1)}k`;
-  }
-  return value.toString();
-};
-
-const StackedTotalLegend = ({
-  payload,
-}: {
-  payload: LegendProps["payload"];
-}) => {
-  return (
-    <div className="flex flex-wrap justify-center gap-4 mt-4">
-      {payload?.map((entry, index) => (
-        <div key={index} className="flex items-center gap-2">
-          <div
-            className={cn("w-3 h-3 rounded")}
-            style={{ backgroundColor: entry.color }}
-          />
-          <span className="text-sm text-grey">{entry.value}</span>
-        </div>
-      ))}
-    </div>
-  );
-};
+interface PieChartClickData {
+  name?: string;
+  value?: number;
+  color?: string;
+  category?: number;
+  total?: number;
+  sectorCode?: string;
+  wikidataId?: string;
+}
 
 const SectorEmissionsChart: React.FC<EmissionsChartProps> = ({
   companies,
   selectedSectors,
 }) => {
   const { t } = useTranslation();
-  const sectorNames = useSectorNames();
+  const navigate = useNavigate();
 
-  const [chartType, setChartType] = useState<ChartType>("pie");
-  const [selectedYear, setSelectedYear] = useState<string>("2023");
+  const [selectedYear, setSelectedYear] = useState<string>("2024");
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
   const screenSize = useScreenSize();
-  const { size } = useResponsiveChartSize();
 
-  const { chartData, pieChartData, totalEmissions, years } = useChartData(
+  const { pieChartData, totalEmissions, years } = useChartData(
     companies,
     selectedSectors,
     selectedSector,
-    chartType,
     selectedYear,
   );
 
-  const handleBarClick = (data: BarClickData) => {
-    if (chartType === "stacked-total") {
-      return;
-    }
-    if (!data || !data.activePayload || !data.activePayload[0]) {
-      return;
-    }
-    const [sector] = data.activePayload[0].dataKey.split("_scope");
-    const sectorCode = Object.entries(sectorNames).find(
-      ([, name]) => name === sector,
-    )?.[0];
-
-    if (sectorCode) {
-      setSelectedSector(sectorCode);
-      setSelectedYear(data.activeLabel!);
-    }
-  };
-
-  const handlePieClick = (data: any) => {
+  const handlePieClick = (data: PieChartClickData) => {
     if (!selectedSector && data?.sectorCode) {
       setSelectedSector(data.sectorCode);
     } else if (selectedSector && data?.wikidataId) {
-      window.location.href = `/companies/${data.wikidataId}`;
+      navigate(`/companies/${data.wikidataId}`);
     }
   };
 
-  const pieChartDataWithColor = pieChartData.map((entry, index) => ({
-    ...entry,
-    color: selectedSector
-      ? getCompanyColors(index).base
-      : "sectorCode" in entry
-        ? sectorColors[entry.sectorCode as keyof typeof sectorColors]?.base ||
-          "var(--grey)"
-        : "var(--grey)",
-  }));
+  const pieChartDataWithColor: PieChartItem[] = pieChartData.map(
+    (entry, index) => ({
+      ...entry,
+      color: selectedSector
+        ? getCompanyColors(index).base
+        : "sectorCode" in entry
+          ? sectorColors[entry.sectorCode as keyof typeof sectorColors]?.base ||
+            "var(--grey)"
+          : "var(--grey)",
+    }),
+  );
+
+  const actionTooltipKey = selectedSector
+    ? "pieLegendCompany"
+    : "pieLegendSector";
 
   return (
     <div className="w-full space-y-6">
       <ChartHeader
         selectedSector={selectedSector}
-        chartType={chartType}
         totalEmissions={totalEmissions}
         selectedYear={selectedYear}
         years={years}
         onSectorClear={() => setSelectedSector(null)}
-        onChartTypeChange={setChartType}
         onYearChange={setSelectedYear}
         selectedSectors={selectedSectors}
       />
 
       <div>
-        <ResponsiveContainer width="100%" height="100%">
-          {chartType === "pie" ? (
-            totalEmissions > 0 ? (
-              <div className="flex flex-col gap-4 mt-8 lg:flex-row lg:gap-8">
-                <div className="w-full lg:w-1/2 lg:h-full">
-                  <PieChartView
-                    pieChartData={pieChartDataWithColor}
-                    size={size}
-                    customActionLabel={t(
-                      `companiesPage.sectorGraphs.${selectedSector ? "pieLegendCompany" : "pieLegendSector"}`,
-                    )}
-                    handlePieClick={handlePieClick}
-                    layout={screenSize.isMobile ? "mobile" : "desktop"}
-                  />
-                </div>
-                <div className={"w-full h-full flex lg:w-1/2 lg:items-center"}>
-                  <SectorPieLegend
-                    payload={pieChartDataWithColor}
-                    selectedLabel={selectedSector}
-                    handlePieClick={handlePieClick}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="flex justify-center items-center h-full">
-                <p className="text-grey">
-                  {t("companiesPage.sectorGraphs.noDataAvailablePieChart")}
-                </p>
-              </div>
-            )
-          ) : (
-            <BarChart
-              data={chartData}
-              margin={{ top: 20, right: 15, left: 20, bottom: 5 }}
-              onClick={
-                chartType !== "stacked-total" ? handleBarClick : undefined
+        {totalEmissions > 0 ? (
+          <DetailPieSectorGrid>
+            <SectorPieChart
+              data={pieChartDataWithColor}
+              onItemClick={handlePieClick}
+              customActionLabel={t(
+                `companyDetailPage.sectorGraphs.${actionTooltipKey}`,
+              )}
+              desktopScale={!screenSize.isMobile}
+            />
+            <SectorPieLegend
+              data={pieChartDataWithColor}
+              total={totalEmissions}
+              onItemClick={(entry) => {
+                if (entry.wikidataId) {
+                  navigate(`/companies/${entry.wikidataId as string}`);
+                } else if (entry.sectorCode) {
+                  handlePieClick({ sectorCode: entry.sectorCode as string });
+                }
+              }}
+              getActionTooltip={() =>
+                t(`companyDetailPage.sectorGraphs.${actionTooltipKey}`)
               }
-              barGap={0}
-              barCategoryGap="30%"
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--black-1)" />
-              <XAxis
-                dataKey="year"
-                tick={{ fill: "var(--grey)" }}
-                axisLine={{ stroke: "var(--black-1)" }}
-                tickLine={{ stroke: "var(--black-1)" }}
-                padding={{ left: 10, right: 10 }}
-              />
-              <YAxis
-                label={{
-                  value: t("emissionsUnit"),
-                  angle: -90,
-                  position: "insideLeft",
-                  fill: "var(--grey)",
-                  style: { textAnchor: "middle" },
-                  offset: -15,
-                }}
-                tick={{ fill: "var(--grey)" }}
-                axisLine={{ stroke: "var(--black-1)" }}
-                tickLine={{ stroke: "var(--black-1)" }}
-                tickFormatter={formatYAxisTick}
-                width={60}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              {selectedSectors.map((sectorCode) => {
-                const sectorName =
-                  sectorNames[sectorCode as keyof typeof sectorNames];
-                const colors =
-                  sectorColors[sectorCode as keyof typeof sectorColors];
-                return (
-                  <Bar
-                    key={sectorCode}
-                    dataKey={sectorName}
-                    stackId="total"
-                    fill={colors.base}
-                    name={sectorName}
-                    cursor="default"
-                  />
-                );
-              })}
-              <Legend
-                content={(props) => (
-                  <StackedTotalLegend payload={props.payload || []} />
-                )}
-              />
-            </BarChart>
-          )}
-        </ResponsiveContainer>
+              gridColumns={2}
+            />
+          </DetailPieSectorGrid>
+        ) : (
+          <div className="flex justify-center items-center h-64">
+            <p className="text-grey">
+              {t("companyDetailPage.sectorGraphs.noDataAvailablePieChart")}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
