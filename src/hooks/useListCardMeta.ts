@@ -53,8 +53,11 @@ export const useListCardMeta = ({
         : "text-grey"
     : "text-white";
 
-  const climatePlanAdoptedColor =
-    isMunicipality && !climatePlanHasPlan ? "text-grey" : "text-white";
+  const climatePlanAdoptedColor = isMunicipality
+    ? climatePlanHasPlan
+      ? "text-green-3"
+      : "text-pink-3"
+    : "text-white";
 
   const climatePlanStatusLabel = isMunicipality
     ? climatePlanHasPlan === true

@@ -21,6 +21,7 @@ export function ListCardBody({
   isFinancialsSector = false,
   hasScope3Coverage,
   baseYear,
+  largestEmission,
   climatePlanHasPlan,
   climatePlanYear,
   variant = "company",
@@ -32,10 +33,12 @@ export function ListCardBody({
     climatePlanStatusColor,
     climatePlanStatusLabel,
     climatePlanAdoptedColor,
+    categoryName,
   } = useListCardMeta({
     variant,
     climatePlanHasPlan,
     climatePlanYear,
+    largestEmission,
   });
 
   return (
@@ -70,6 +73,7 @@ export function ListCardBody({
           climatePlanStatusLabel={climatePlanStatusLabel}
           climatePlanAdoptedColor={climatePlanAdoptedColor}
           hasScope3Coverage={hasScope3Coverage}
+          categoryName={categoryName}
           baseYear={baseYear}
         />
       )}

@@ -33,6 +33,13 @@ export interface ListCardProps {
   //Scope 3 coverage
   hasScope3Coverage: boolean;
 
+  //Largest emissions source
+  largestEmission?: {
+    key: string | number;
+    value: number | null;
+    type: "scope1" | "scope2" | "scope3";
+  } | null;
+
   // Optional features
   isFinancialsSector?: boolean;
 

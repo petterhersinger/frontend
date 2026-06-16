@@ -1290,6 +1290,7 @@
       "scope3Coverage": "Scope 3 Coverage",
       "notEnoughData": "Not enough data to determine",
       "reportingSince": "Reporting since",
+      "largestEmissionsSource": "Largest emissions source",
       "scope1": "Scope 1",
       "scope2": "Scope 2"
     },

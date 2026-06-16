@@ -68,6 +68,38 @@ const useTransformCompanyListCard = ({
       const hasScope3Coverage =
         (latestPeriod?.emissions?.scope3?.categories?.length || 0) > 0;
 
+      const scope3Categories =
+        latestPeriod?.emissions?.scope3?.categories || [];
+      const scope1Total = latestPeriod?.emissions?.scope1?.total ?? null;
+      const scope2Total =
+        latestPeriod?.emissions?.scope2?.calculatedTotalEmissions ?? null;
+      const largestScope3 = scope3Categories.reduce<
+        (typeof scope3Categories)[0] | undefined
+      >(
+        (max, cat) =>
+          (cat?.total ?? -Infinity) > (max?.total ?? -Infinity) ? cat : max,
+        undefined,
+      );
+
+      let largestEmission:
+        | { key: string | number; value: number | null; type: "scope1" | "scope2" | "scope3" }
+        | null = null;
+      if (
+        largestScope3 &&
+        (largestScope3.total ?? 0) >= (scope1Total ?? 0) &&
+        (largestScope3.total ?? 0) >= (scope2Total ?? 0)
+      ) {
+        largestEmission = {
+          key: largestScope3.category,
+          value: largestScope3.total,
+          type: "scope3",
+        };
+      } else if ((scope1Total ?? 0) >= (scope2Total ?? 0)) {
+        largestEmission = { key: "scope1", value: scope1Total, type: "scope1" };
+      } else {
+        largestEmission = { key: "scope2", value: scope2Total, type: "scope2" };
+      }
+
       return {
         name,
         description: sectorName,
@@ -102,6 +134,7 @@ const useTransformCompanyListCard = ({
 
         isFinancialsSector,
         hasScope3Coverage,
+        largestEmission,
       };
     });
   }, [
